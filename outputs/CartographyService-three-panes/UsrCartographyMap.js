@@ -1,12 +1,11 @@
-define("UsrCartographyMap", ["UsrCartographyMapProvider", "UsrCartographyTrackers"], function(provider, trackers) {
+define("UsrCartographyMap", ["UsrCartographyMapProvider", "UsrCartographyTrackers"], function(MapProvider, trackers) {
     "use strict";
 
+    var defaultCenter = [55.753, 37.62];
     var errors = {
-        provider: "Выберите Яндекс Карты в настройках карт BPMSoft.",
-        library: "Не удалось прочитать справочник картографических сервисов.",
-        key: "Проверьте доступ к ключу Яндекс Карт Tiles API в BPMSoft.",
-        leaflet: "Не удалось загрузить Leaflet из конфигурации BPMSoft.",
-        tiles: "Не удалось получить тайлы Яндекса. Проверьте подключение и ключ Tiles API.",
+        provider: "Проверьте настройки картографического сервиса BPMSoft.",
+        module: "Не удалось загрузить модуль карты BPMSoft.",
+        tiles: "Не удалось загрузить подложку карты. Проверьте доступность картографического сервиса.",
         timeout: "Карта не ответила вовремя."
     };
 
@@ -27,7 +26,7 @@ define("UsrCartographyMap", ["UsrCartographyMapProvider", "UsrCartographyTracker
 
     /** Запускает карту только при ненулевом размере и обновляет её после изменения раскладки. */
     UsrCartographyMap.prototype.usrRefresh = function() {
-        if (!this.host || !this.host.clientWidth || !this.host.clientHeight || this.failed || this.request) {
+        if (!this.host || !this.host.clientWidth || !this.host.clientHeight || this.failed || this.loading) {
             return;
         }
         try {
@@ -43,51 +42,47 @@ define("UsrCartographyMap", ["UsrCartographyMapProvider", "UsrCartographyTracker
         }
     };
 
-    /** Загружает подложку и игнорирует запоздалые ответы после остановки или повторного запуска. */
+    /** Готовит экземпляр штатного провайдера и игнорирует ответы от закрытой панели. */
     UsrCartographyMap.prototype.usrLoad = function() {
         var view = this;
         this.notice.textContent = "Загрузка карты…";
-        var request = this.request = {};
-        /**
-         * Проверяет принадлежность ответа текущему запуску карты.
-         * @returns {boolean} Можно ли продолжать загрузку для этого экземпляра.
-         */
-        function usrIsCurrent() {
-            return view.request === request;
-        }
+        var provider = this.provider = new MapProvider();
+        this.loading = true;
         this.timer = window.setTimeout(function() {
             view.usrFail("timeout");
         }, 15000);
-        provider.usrLoad(usrIsCurrent).then(function(result) {
-            if (usrIsCurrent()) {
+        provider.usrLoad().then(function() {
+            if (view.provider === provider) {
                 view.usrStopLoading();
-                view.provider = result;
                 view.usrRefresh();
             }
         }, function(code) {
-            if (usrIsCurrent()) {
+            if (view.provider === provider) {
                 view.usrFail(code);
             }
         });
     };
 
-    /** Снимает ограничение времени ожидания и отвязывает текущий запрос от панели. */
+    /** Снимает ограничение времени ожидания и разрешает обновление панели. */
     UsrCartographyMap.prototype.usrStopLoading = function() {
         window.clearTimeout(this.timer);
-        this.request = null;
+        this.loading = false;
     };
 
-    /** Создаёт карту, отдельные слои трекеров и линии, затем показывает данные. */
+    /** Встраивает карту BPMSoft и добавляет к ней независимые слои трекеров и трека. */
     UsrCartographyMap.prototype.usrMount = function() {
         var leaflet = this.provider.leaflet;
+        var first = this.trackers[0];
         this.canvas = document.createElement("div");
         this.canvas.className = "usr-map-canvas";
         this.canvas.setAttribute("aria-label", "Карта трекеров");
         this.host.appendChild(this.canvas);
-        this.map = leaflet.map(this.canvas, { zoomControl: false, trackResize: false, minZoom: 1 });
-        leaflet.control.zoom({ position: "topright", zoomInTitle: "Приблизить", zoomOutTitle: "Отдалить" })
-            .addTo(this.map);
-        this.provider.tiles.on("loading tileload load", this.usrCheckTiles, this).addTo(this.map);
+        this.map = this.provider.usrRender(this.canvas, first ? [first.lat, first.lng] : defaultCenter);
+        this.map.zoomControl.options.zoomInTitle = "Приблизить";
+        this.map.zoomControl.options.zoomOutTitle = "Отдалить";
+        this.map.zoomControl.setPosition("topright");
+        this.receivedTile = false;
+        this.provider.tiles.on("loading tileload load", this.usrCheckTiles, this);
         this.route = leaflet.polyline([], { color: "#2563c9", weight: 4, interactive: false }).addTo(this.map);
         this.markers = leaflet.featureGroup().addTo(this.map);
         this.markers.on("popupopen", this.usrSyncSelection, this);
@@ -100,7 +95,7 @@ define("UsrCartographyMap", ["UsrCartographyMapProvider", "UsrCartographyTracker
         this.notice.textContent = "";
     };
 
-    /** Добавляет выбор трекера, возврат ко всем точкам и обязательную ссылку на Яндекс Карты. */
+    /** Добавляет выбор трекера и возврат ко всем точкам поверх карты провайдера. */
     UsrCartographyMap.prototype.usrAddControls = function() {
         var toolbar = this.toolbar = document.createElement("div");
         toolbar.className = "usr-map-toolbar";
@@ -115,13 +110,6 @@ define("UsrCartographyMap", ["UsrCartographyMapProvider", "UsrCartographyTracker
         fit.onclick = this.usrShowAll.bind(this);
         toolbar.appendChild(fit);
         this.host.appendChild(toolbar);
-        this.logo = document.createElement("a");
-        this.logo.className = "usr-map-logo";
-        this.logo.href = "https://yandex.ru/maps/";
-        this.logo.target = "_blank";
-        this.logo.rel = "noopener noreferrer";
-        this.logo.setAttribute("aria-label", "Яндекс Карты");
-        this.host.appendChild(this.logo);
     };
 
     /**
@@ -174,7 +162,7 @@ define("UsrCartographyMap", ["UsrCartographyMapProvider", "UsrCartographyTracker
                 maxZoom: 15, animate: false
             });
         } else {
-            this.map.setView([55.753, 37.62], 11, { animate: false });
+            this.map.setView(defaultCenter, 11, { animate: false });
         }
         this.overview = true;
     };
@@ -261,14 +249,14 @@ define("UsrCartographyMap", ["UsrCartographyMapProvider", "UsrCartographyTracker
         this.notice.appendChild(retry);
     };
 
-    /** Повторно читает настройки, сохраняя переданные трекеры и трек. */
+    /** Повторно загружает штатную карту, сохраняя переданные трекеры и трек. */
     UsrCartographyMap.prototype.usrRetry = function() {
         this.usrReleaseMap();
         this.failed = false;
         this.usrRefresh();
     };
 
-    /** Освобождает слои Leaflet и удаляет только собственные элементы управления. */
+    /** Снимает обработчики панели, освобождает провайдера и удаляет свои узлы. */
     UsrCartographyMap.prototype.usrReleaseMap = function() {
         if (this.markers) {
             this.markers.off("popupopen", this.usrSyncSelection, this);
@@ -278,19 +266,21 @@ define("UsrCartographyMap", ["UsrCartographyMapProvider", "UsrCartographyTracker
             this.map.off("dragstart zoomstart", this.usrLeaveOverview, this);
             this.map.off("popupclose", this.usrResetSelection, this);
             this.map.off("resize", this.usrResize, this);
-            this.map.remove();
+        }
+        if (this.provider) {
+            this.provider.usrDestroy();
+            this.provider = null;
         }
         if (this.toolbar) {
             this.select.onchange = null;
             this.fit.onclick = null;
             this.toolbar.remove();
-            this.logo.remove();
         }
         if (this.canvas) {
             this.canvas.remove();
         }
-        this.map = this.canvas = this.toolbar = this.logo = this.select = this.fit = null;
-        this.markers = this.route = this.provider = null;
+        this.map = this.canvas = this.toolbar = this.select = this.fit = null;
+        this.markers = this.route = null;
     };
 
     /** Завершает работу экземпляра перед повторным рендером или закрытием раздела. */

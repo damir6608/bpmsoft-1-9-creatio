@@ -4,40 +4,49 @@ const fs = require('node:fs');
 const path = require('node:path');
 const less = require('less');
 const { chromium } = require('playwright');
+const { installMapFixture } = require('./bpmsoft-map-fixture.cjs');
 const directory = path.resolve('outputs/CartographyService-three-panes');
 const tile = '<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256">' +
     '<rect width="256" height="256" fill="#e6eee9" stroke="#d2dfd8"/></svg>';
 
-/** Проверяет инициализацию, управление картой, отказы сервисов и очистку после повторного рендера. */
+/**
+ * Проверяет инициализацию, управление картой, отказы сервисов и очистку после повторного рендера.
+ * @returns {Promise<void>} Завершение проверок в Edge.
+ */
 async function usrCheckMap() {
     const browser = await chromium.launch({ headless: true, channel: 'msedge' });
     try {
         const page = await browser.newPage({ viewport: { width: 1366, height: 768 } });
         page.setDefaultTimeout(4000);
         const errors = [];
-        let leafletLoads = 0;
+        let probes = 0;
         let requests = 0;
         let mixedRequests = 0;
+        let delayedProbe;
         page.on('pageerror', error => errors.push(error.message));
         await page.route('**/*', route => {
             const url = new URL(route.request().url());
-            if (url.href === 'https://test.invalid/leaflet.js') {
-                leafletLoads++;
-                return route.fulfill({ path: require.resolve('leaflet'), contentType: 'text/javascript' });
-            }
-            if (url.origin === 'https://tiles.api-maps.yandex.ru' && url.pathname === '/v1/tiles/') {
-                requests++;
-                const query = url.searchParams;
-                const key = query.get('apikey');
-                if (query.get('projection') !== 'web_mercator' || !['local-only', 'blocked', 'mixed'].includes(key) ||
-                    query.get('l') !== 'map' || query.get('lang') !== 'ru_RU' ||
-                    !['x', 'y', 'z'].every(name => /^\d+$/.test(query.get(name)))) {
-                    errors.push('Неверные параметры тайлов');
+            if (url.origin === 'https://provider.invalid') {
+                const mode = url.pathname.split('/')[1];
+                if (!/^\/[a-z]+\/\d+\/\d+\/\d+$/.test(url.pathname) || url.search !== '?token=fixture') {
+                    errors.push('Искажён шаблон тайлов из конфигурации провайдера');
                 }
-                if (key === 'blocked' || (key === 'mixed' && ++mixedRequests === 1)) {
-                    return route.fulfill({ status: 403, body: 'Forbidden' });
+                if (route.request().resourceType() === 'fetch') {
+                    probes++;
+                    if (mode === 'network') return route.abort();
+                    if (mode === 'pending') {
+                        delayedProbe = route;
+                        return;
+                    }
+                } else {
+                    requests++;
+                    if (mode === 'blocked' || (mode === 'mixed' && ++mixedRequests === 1)) {
+                        return route.fulfill({ status: 403, body: 'Forbidden' });
+                    }
                 }
-                return route.fulfill({ contentType: 'image/svg+xml', body: tile });
+                return route.fulfill({
+                    headers: { 'Access-Control-Allow-Origin': '*' }, contentType: 'image/svg+xml', body: tile
+                });
             }
             errors.push('Неожиданный запрос к ' + url.origin);
             return route.abort();
@@ -55,75 +64,62 @@ async function usrCheckMap() {
             </section></main>`);
         const styles = fs.readFileSync(path.join(directory, 'UsrCartographyThreePaneStyles.less'), 'utf8');
         await page.addStyleTag({ content: (await less.render(styles)).css });
+        await page.addStyleTag({ path: require.resolve('leaflet/dist/leaflet.css') });
+        await page.addScriptTag({ path: require.resolve('leaflet') });
         await page.addScriptTag({ path: require.resolve('requirejs/require.js') });
-        await page.evaluate(css => {
+        await page.evaluate(() => {
             window.mode = 'ok';
-            window.keyReads = 0;
             window.delayed = [];
             window.BPMSoft = {
                 ViewItemType: { CONTAINER: 7 },
-                SysSettings: {
-                    /**
-                     * Имитирует чтение настроек и отложенный ответ при уходе из раздела.
-                     * @param {string} name Код настройки.
-                     * @param {Function} done Обработчик значения.
-                     */
-                    querySysSettingsItem(name, done) {
-                        if (name === 'DefaultCartographicServicesLibrary') {
-                            const answer = () => done({ value: 'demo-id' });
-                            if (window.mode === 'late') window.delayed.push(answer);
-                            else answer();
-                        } else if (name === 'YandexMapsTilesApiKey') {
-                            window.keyReads++;
-                            const keys = { noKey: '', blocked: 'blocked', mixed: 'mixed' };
-                            done(keys[window.mode] ?? 'local-only');
-                        } else throw Error('Настройка не нужна');
-                    }
-                }
+                /** Оставляет двойной щелчок на карте без запроса геокодера. */
+                emptyFn() {}
             };
-            window.Ext = {
+            window.Ext = {};
+        });
+        await installMapFixture(page, directory);
+        await page.evaluate(() => {
+            window.providerCalls = 0;
+            // Проверяем выбор имени из MapsUtilities.open без зависимости от реализации OsmMapsModule.
+            define('OsmMapsModule', ['BaseMapsModule'], BaseMapsModule => class extends BaseMapsModule {
+                /** @inheritdoc */
+                getMapAttribution() { return 'Тестовый сервис'; }
+            });
+            BPMSoft.MapsUtilities = {
                 /**
-                 * Создаёт тестовый запрос выбранного картографического сервиса.
-                 * @param {string} name Имя класса ESQ.
-                 * @param {object} options Объект с полями rootSchemaName и allColumns.
-                 * @returns {object} Запрос для чтения одной записи.
+                 * Имитирует только получение конфигурации в текущем сеансе BPMSoft.
+                 * @returns {Promise<object|null>} Параметры сервиса с шаблоном тайлов или отсутствие конфигурации.
                  */
-                create(name, options) {
-                    if (name !== 'BPMSoft.EntitySchemaQuery' || options.rootSchemaName !== 'SysCartographicServicesLibrary' ||
-                        !options.allColumns) throw Error('Справочник не совпадает');
-                    return {
-                        /**
-                         * Возвращает тестовый URL или отказ в чтении справочника.
-                         * @param {string} id Идентификатор провайдера.
-                         * @param {Function} done Получатель результата ESQ.
-                         */
-                        getEntity(id, done) {
-                            if (id !== 'demo-id') throw Error('Неверная ссылка на картографический сервис');
-                            const url = window.mode === 'wrong' ? 'https://tiles.api-maps.yandex.ru.invalid/v1/tiles/' :
-                                'https://tiles.api-maps.yandex.ru/v1/tiles/?x={x}&y={y}&z={z}&l=map&lang=ru_RU&apikey={0}';
-                            done({ success: window.mode !== 'noAccess',
-                                entity: { values: { TilesUrl: url, AddressUrl: 'https://test.invalid/' } } });
-                        }
+                getMapsProviderAsync() {
+                    window.providerCalls++;
+                    if (mode === 'rejected') return Promise.reject(new Error('private-provider-error'));
+                    if (mode === 'missing') return Promise.resolve(null);
+                    const config = {
+                        mapsProviderId: 'fixture',
+                        mapsModuleName: mode === 'default' ? null : 'YandexMapsModule',
+                        isValid: mode === 'unverified' ? undefined : mode !== 'invalid',
+                        useApiKey: mode !== 'default',
+                        urlForGettingTiles: 'https://provider.invalid/' + mode + '/{z}/{x}/{y}?token=' +
+                            (mode === 'default' ? 'fixture' : '{0}'),
+                        yandexMapsTilesApiKey: 'fixture',
+                        yandexMapsJavaScriptApiGeocoderKey: 'unused'
                     };
+                    if (mode === 'late') return new Promise(resolve => delayed.push(() => resolve(config)));
+                    return Promise.resolve(config);
+                },
+
+                /**
+                 * Отклоняет конфигурацию без предварительной проверки в отдельном сценарии.
+                 * @param {object} config Параметры провайдера с признаком isValid.
+                 * @returns {boolean} Результат имитации проверки BPMSoft.
+                 */
+                validateMapsProviderConfig(config) {
+                    window.validationCalled = true;
+                    return config.isValid === true;
                 }
             };
-            define('css', [], () => ({
-                /**
-                 * Подключает стили локальной библиотеки через плагин RequireJS.
-                 * @param {string} name Идентификатор стилей.
-                 * @param {Function} localRequire Загрузчик текущего модуля.
-                 * @param {Function} done Уведомление о готовности стилей.
-                 */
-                load(name, localRequire, done) {
-                    if (name === 'leaflet') {
-                        const style = document.createElement('style');
-                        style.textContent = css;
-                        document.head.appendChild(style);
-                    }
-                    done();
-                }
-            }));
-        }, fs.readFileSync(require.resolve('leaflet/dist/leaflet.css'), 'utf8'));
+            define('MapsUtilities', BPMSoft.MapsUtilities);
+        });
         for (const name of ['UsrCartographyMapProvider', 'UsrCartographyTrackers', 'UsrCartographyMap', 'CartographyService']) {
             await page.addScriptTag({ path: path.join(directory, name + '.js') });
         }
@@ -145,12 +141,26 @@ async function usrCheckMap() {
         const notice = map.locator('.usr-map-notice');
         assert.equal(await markers.count(), 0);
         assert.equal(requests, 0);
+        assert.equal(await page.evaluate(() => providerCalls), 0);
         await page.evaluate(() => { window.card = false; model.onSectionModeChanged(); });
         await map.locator('.leaflet-tile-loaded').first().waitFor();
         assert.equal(await markers.count(), 4);
-        assert.equal(await map.locator('.usr-map-logo').getAttribute('href'), 'https://yandex.ru/maps/');
+        const logo = map.locator('.leaflet-control-attribution a[href="https://yandex.ru/maps"] img');
+        await logo.waitFor();
+        assert.equal(await logo.count(), 1);
+        assert.equal(await map.locator('.leaflet-control-zoom').count(), 1);
+        assert.equal(await page.locator('#maps, #maps-header').count(), 0);
         assert.ok(requests > 0);
-        assert.equal(leafletLoads, 1);
+        assert.equal(probes, 1);
+        assert.equal(await page.evaluate(() => providerCalls), 1);
+        assert.ok(await page.evaluate(() => {
+            const { provider, map } = view();
+            map.doubleClickZoom.disable();
+            map.fire('dblclick', { latlng: map.getCenter() });
+            map.doubleClickZoom.enable();
+            return provider.module instanceof BPMSoft.YandexMapsModule &&
+                provider.model.get('LeafletMap') === map && provider.model.get('IsModalBox') === false;
+        }));
         for (const [width, height] of [[1366, 768], [1920, 1080], [1000, 308], [1000, 520]]) {
             await page.setViewportSize({ width, height });
             await page.waitForFunction(() => {
@@ -162,8 +172,11 @@ async function usrCheckMap() {
             assert.ok(await markers.evaluateAll(items => items.every(item => {
                 const rect = item.getBoundingClientRect();
                 const label = item.querySelector('span').getBoundingClientRect();
-                const panel = item.closest('.usr-cartography-map').getBoundingClientRect();
-                return rect.left >= panel.left && label.right <= panel.right && rect.top >= panel.top && rect.bottom <= panel.bottom;
+                const host = item.closest('.usr-cartography-map');
+                const panel = host.getBoundingClientRect();
+                const attribution = host.querySelector('.leaflet-control-attribution').getBoundingClientRect();
+                return rect.left >= panel.left && label.right <= panel.right && rect.top >= panel.top &&
+                    rect.bottom <= panel.bottom && (label.right <= attribution.left || label.bottom <= attribution.top);
             })));
         }
         if (process.env.MAP_PREVIEW) await map.screenshot({ path: path.join(process.env.MAP_PREVIEW, 'overview.png') });
@@ -205,26 +218,41 @@ async function usrCheckMap() {
         await page.evaluate(() => { view().usrSetTrackers([]); view().usrSetRoute([]); });
         assert.equal(await markers.count(), 0);
         assert.equal(await page.evaluate(() => view().route.getLatLngs().length), 0);
-        const reads = await page.evaluate(() => keyReads);
-        for (const [mode, message] of [['wrong', /Выберите/], ['noAccess', /справочник/], ['noKey', /ключу/]]) {
+        await page.evaluate(() => {
+            window.previous = { model: view().provider.model, module: view().provider.module, canvas: view().canvas.id };
+            window.mode = 'default';
+            model.onRender();
+        });
+        await map.locator('.leaflet-tile-loaded').first().waitFor();
+        assert.equal(await map.locator('.leaflet-control-attribution').innerText(), 'Тестовый сервис');
+        assert.equal(await logo.count(), 0);
+        const failures = [
+            ['invalid', /настройки/], ['unverified', /настройки/], ['rejected', /настройки/],
+            ['missing', /настройки/], ['network', /подложку/]
+        ];
+        for (const [mode, message] of failures) {
             await page.evaluate(mode => { window.mode = mode; model.onRender(); }, mode);
             await notice.locator('button').waitFor();
             assert.match(await notice.innerText(), message);
-            assert.equal(await page.evaluate(() => keyReads), reads + (mode === 'noKey' ? 1 : 0));
+            assert.doesNotMatch(await notice.innerText(), /private-provider-error|fixture/);
+            assert.equal(await map.locator('.leaflet-container').count(), 0);
             await page.getByRole('textbox').fill(mode);
         }
+        assert.ok(await page.evaluate(() => validationCalled && previous.model.destroyed && previous.module.destroyed));
+        const beforeRetry = await page.evaluate(() => providerCalls);
         await page.evaluate(() => { window.mode = 'blocked'; });
         await notice.locator('button').click();
-        await page.waitForFunction(() => document.querySelector('.usr-map-notice').textContent.includes('тайлы'));
+        await page.waitForFunction(() => document.querySelector('.usr-map-notice').textContent.includes('подложку'));
         assert.doesNotMatch(await notice.innerText(), /blocked/);
         await page.evaluate(() => { window.mode = 'mixed'; });
         await notice.locator('button').click();
         await map.locator('.leaflet-tile-loaded').first().waitFor();
         await page.waitForFunction(() => !view().provider.tiles.isLoading());
         assert.ok(mixedRequests > 1);
+        assert.equal(await page.evaluate(() => providerCalls), beforeRetry + 2);
         assert.equal(await notice.textContent(), '');
         assert.equal(await markers.count(), 4);
-        assert.equal(leafletLoads, 1);
+        assert.ok(await page.evaluate(() => view().canvas.id !== previous.canvas));
         await page.evaluate(() => {
             window.mode = 'late';
             model.onRender();
@@ -232,19 +260,50 @@ async function usrCheckMap() {
             model.onSectionModeChanged();
         });
         await map.waitFor({ state: 'hidden' });
-        await page.evaluate(() => delayed.shift()());
-        await page.waitForFunction(() => !!view().provider);
+        await page.waitForFunction(() => delayed.length === 1);
+        await page.evaluate(() => {
+            view().usrSetRoute(view().trackers.slice(0, 2));
+            view().usrSetTrackers([{ ...view().trackers[0], lat: 0, lng: 0 }]);
+            delayed.shift()();
+        });
+        await page.waitForFunction(() => view().provider && !view().loading);
         assert.equal(await map.locator('.leaflet-container').count(), 0);
         await page.evaluate(() => { window.card = false; model.onSectionModeChanged(); });
         await markers.first().waitFor();
         assert.equal(await map.locator('.leaflet-container').count(), 1);
-        const finalReads = await page.evaluate(() => keyReads);
-        await page.evaluate(() => { window.mode = 'late'; model.onRender(); model.destroy(); delayed[0](); });
+        assert.equal(await markers.count(), 1);
+        assert.equal(await page.evaluate(() => view().route.getLatLngs().length), 2);
+        assert.ok(await page.evaluate(() => view().markers.getLayers()[0].getLatLng().equals([0, 0])));
+        const finalProbes = probes;
+        await page.evaluate(() => { window.mode = 'late'; model.onRender(); });
+        await page.waitForFunction(() => delayed.length === 1);
+        await page.evaluate(() => { model.destroy(); delayed.shift()(); });
+        await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
         assert.equal(await map.evaluate(host => host.childElementCount), 0);
         assert.ok(await page.evaluate(() => view() === null));
-        assert.equal(await page.evaluate(() => keyReads), finalReads);
+        assert.equal(probes, finalProbes);
+        const pending = page.waitForRequest('https://provider.invalid/pending/**');
+        await page.evaluate(() => { window.mode = 'pending'; model.onRender(); });
+        await pending;
+        await page.evaluate(() => {
+            window.stale = view().provider;
+            window.mode = 'ok';
+            model.onRender();
+        });
+        await markers.first().waitFor();
+        const failed = page.waitForEvent('requestfailed', request => request.url().includes('/pending/'));
+        await delayedProbe.abort();
+        await failed;
+        await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+        assert.ok(await page.evaluate(() => stale.destroyed && !stale.model && !stale.module));
+        assert.equal(await page.evaluate(() => maskCalls), 0);
+        assert.equal(await map.locator('.leaflet-container').count(), 1);
+        assert.equal(await notice.textContent(), '');
+        assert.equal(await markers.count(), 4);
+        await page.evaluate(() => model.destroy());
+        assert.equal(await map.evaluate(host => host.childElementCount), 0);
         assert.deepEqual(errors, []);
-        console.log('Edge, RequireJS, Leaflet 1.9.4, LESS: карта, трекеры, линия, размеры, отказы и очистка прошли проверку. BPMSoft и тайлы имитированы.');
+        console.log('Edge, RequireJS, Leaflet 1.9.4, LESS: карта, трекеры, линия, размеры, отказы и очистка прошли проверку. BaseMapsModule и YandexMapsModule из .md, окружение и тайлы имитированы.');
     } finally {
         await browser.close();
     }

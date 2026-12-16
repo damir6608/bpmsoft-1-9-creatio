@@ -1,134 +1,147 @@
-/* Адаптер системных настроек и справочника картографических сервисов BPMSoft. */
+/* Панель использует модель и картографический сервис установленной версии BPMSoft. */
 define("UsrCartographyMapProvider", ["require"], function(require) {
     "use strict";
 
-    // Сверить псевдонимы со штатной картой конкретной сборки, если она загружает Leaflet по требованию.
-    var leafletModules = ["leaflet", "css!leaflet"];
-
     /**
-     * Читает настройку с правами текущего пользователя.
-     * @param {string} code Код системной настройки BPMSoft.
-     * @returns {Promise} Значение настройки или объект справочника с полем value.
+     * Загружает зависимость карты отдельно от реестра.
+     * @param {string} name Имя модуля конфигурации BPMSoft.
+     * @returns {Promise} Экспорт AMD-модуля либо ошибка загрузки.
      */
-    function usrReadSetting(code) {
-        return new Promise(function(resolve) {
-            window.BPMSoft.SysSettings.querySysSettingsItem(code, resolve);
-        });
-    }
-
-    /**
-     * Запрашивает только выбранную запись «Библиотеки картографических сервисов».
-     * @param {Object|string} setting Ссылка с полем value или идентификатор записи.
-     * @returns {Promise} Значения полей записи, включая шаблон URL тайлов.
-     */
-    function usrReadLibrary(setting) {
+    function usrRequire(name) {
         return new Promise(function(resolve, reject) {
-            var id = setting && (setting.value || setting);
-            if (typeof id !== "string" || !id) {
-                reject("provider");
-                return;
-            }
-            var query = window.Ext.create("BPMSoft.EntitySchemaQuery", {
-                rootSchemaName: "SysCartographicServicesLibrary",
-                allColumns: true
-            });
-            query.getEntity(id, function(result) {
-                var row = result && result.success && result.entity;
-                if (row && row.values) {
-                    resolve(row.values);
-                } else {
-                    reject("library");
-                }
-            }, query);
-        });
-    }
-
-    /**
-     * Находит URL тайлов по назначению поля и проверяет адрес до чтения ключа.
-     * @param {Object} values Поля выбранного сервиса с URL тайлов и геокодера.
-     * @returns {string|null} Шаблон для EPSG:3857 либо null для неподдерживаемого сервиса.
-     */
-    function usrGetTileTemplate(values) {
-        var names = Object.keys(values);
-        for (var i = 0; i < names.length; i++) {
-            var value = values[names[i]];
-            if (!/tile|url/i.test(names[i]) || typeof value !== "string" ||
-                    !/^https:\/\/tiles\.api-maps\.yandex\.ru\/v1\/tiles\/?(\?|$)/i.test(value)) {
-                continue;
-            }
-            var url = new URL(value);
-            var lang = url.searchParams.get("lang");
-            // Не переносим из справочника пример координат, старый ключ или произвольные параметры.
-            return url.origin + url.pathname + "?x={x}&y={y}&z={z}&l=map&projection=web_mercator&lang=" +
-                (/^[a-z]{2}_[A-Z]{2}$/.test(lang) ? lang : "ru_RU") + "&apikey={tilesKey}";
-        }
-        return null;
-    }
-
-    /**
-     * Переиспользует Leaflet платформы либо запрашивает его через загрузчик BPMSoft.
-     * @returns {Promise} Пространство имён Leaflet с фабриками карты и слоёв.
-     */
-    function usrLoadLeaflet() {
-        return new Promise(function(resolve, reject) {
-            if (window.L && window.L.map) {
-                resolve(window.L);
-                return;
-            }
-            require(leafletModules, function(leaflet) {
-                var library = leaflet && leaflet.map ? leaflet : window.L;
-                if (library && library.map) {
-                    resolve(library);
-                } else {
-                    reject("leaflet");
-                }
-            }, function() {
-                reject("leaflet");
+            require([name], resolve, function() {
+                reject("module");
             });
         });
     }
 
     /**
-     * Создаёт подложку выбранного сервиса, не запрашивая геокодер и маршрутизацию.
-     * @param {string|null} template Проверенный шаблон адреса тайлов с параметром tilesKey.
-     * @returns {Promise} Объект с библиотекой leaflet и отдельным слоем tiles для одной карты.
+     * Получает конфигурацию выбранного сервиса тем же способом, что и AccountSectionV2.
+     * @param {Object} MapsUtilities Штатный AMD-модуль работы с картами.
+     * @returns {Promise} Проверенная конфигурация провайдера с необязательным полем mapsModuleName.
      */
-    function usrCreateLayer(template) {
-        if (!template) {
+    function usrGetMapsProviderConfig(MapsUtilities) {
+        return MapsUtilities.getMapsProviderAsync().then(function(config) {
+            var valid = config && (config.isValid == null ?
+                BPMSoft.MapsUtilities.validateMapsProviderConfig(config) : config.isValid);
+            return valid ? config : Promise.reject("provider");
+        }, function() {
             return Promise.reject("provider");
-        }
-        return Promise.all([usrLoadLeaflet(), usrReadSetting("YandexMapsTilesApiKey")]).then(function(data) {
-            var leaflet = data[0];
-            var key = data[1];
-            if (typeof key !== "string" || !key.trim() || /^\*+$/.test(key.trim())) {
-                return Promise.reject("key");
-            }
-            return {
-                leaflet: leaflet,
-                tiles: leaflet.tileLayer(template, {
-                    tilesKey: encodeURIComponent(key.trim()),
-                    maxZoom: 20,
-                    attribution: '<a href="https://yandex.ru/legal/maps_termsofuse/" target="_blank" ' +
-                        'rel="noopener noreferrer">© Яндекс</a>'
-                })
-            };
         });
     }
 
     /**
-     * Загружает параметры карты из текущего сеанса BPMSoft.
-     * @param {Function} usrIsCurrent Проверка актуальности загрузки перед следующим обращением к платформе.
-     * @returns {Promise} Библиотека leaflet и слой tiles без привязки к DOM либо false после отмены.
+     * Управляет штатным модулем и моделью одной встроенной карты.
+     * @constructor
      */
-    function usrLoad(usrIsCurrent) {
-        return usrReadSetting("DefaultCartographicServicesLibrary")
-            .then(function(setting) {
-                return usrIsCurrent() && usrReadLibrary(setting);
-            })
-            .then(function(values) {
-                return usrIsCurrent() && usrCreateLayer(usrGetTileTemplate(values));
-            });
+    function UsrCartographyMapProvider() {
+        this.destroyed = false;
     }
 
-    return { usrLoad: usrLoad };
+    /**
+     * Получает конфигурацию при открытии видимой панели или явном повторе загрузки.
+     * @returns {Promise} Готовность штатной модели к показу карты.
+     */
+    UsrCartographyMapProvider.prototype.usrLoad = function() {
+        var provider = this;
+        return usrRequire("MapsUtilities").then(function(utilities) {
+            if (!provider.destroyed) {
+                return usrGetMapsProviderConfig(utilities);
+            }
+        }).then(function(config) {
+            if (!provider.destroyed) {
+                return provider.usrLoadModule(config);
+            }
+        });
+    };
+
+    /**
+     * Загружает базовый класс до его наследника, выбирая имя модуля как в MapsUtilities.open.
+     * @param {Object} config Конфигурация сервиса с необязательным именем модуля mapsModuleName.
+     * @returns {Promise} Завершение подготовки карты или отмены при закрытии панели.
+     */
+    UsrCartographyMapProvider.prototype.usrLoadModule = function(config) {
+        var provider = this;
+        var name = config.mapsModuleName == null ? "OsmMapsModule" : config.mapsModuleName;
+        return usrRequire("BaseMapsModule").then(function() {
+            if (!provider.destroyed) {
+                return usrRequire(name);
+            }
+        }).then(function(MapModule) {
+            if (!provider.destroyed) {
+                return provider.usrPrepare(MapModule, config);
+            }
+        });
+    };
+
+    /**
+     * Создаёт модель штатной карты для отдельного контейнера без диалога и поиска адресов.
+     * @param {Function} MapModule Класс выбранного картографического модуля BPMSoft.
+     * @param {Object} config Проверенная конфигурация провайдера из MapsUtilities.
+     * @returns {Promise} Результат штатной проверки доступности подложки.
+     */
+    UsrCartographyMapProvider.prototype.usrPrepare = function(MapModule, config) {
+        var module = this.module = Ext.create(MapModule, { mapsProviderConfig: config });
+        module.mapContainerId = "UsrCartographyCanvas-" + BPMSoft.generateGUID();
+        // Ошибку покажет панель. После ухода из раздела не трогаем общую маску и закрытую модель.
+        module.renderErrorMessageIntoMap = BPMSoft.emptyFn;
+        this.leaflet = module.L;
+        var modelConfig = module.generateViewModel();
+        modelConfig.methods.reverseGeocoding = BPMSoft.emptyFn;
+        this.model = Ext.create("BPMSoft.BaseViewModel", modelConfig);
+        return module.validateTileUrlAsync(this.model).catch(function() {
+            return Promise.reject("tiles");
+        });
+    };
+
+    /**
+     * Создаёт подложку штатным методом без адресных маркеров и запоминает слой для событий загрузки.
+     * @param {HTMLElement} canvas Видимый пустой узел для карты в правой верхней панели.
+     * @param {number[]} center Начальные широта и долгота в градусах.
+     * @returns {Object} Экземпляр LeafletMap, созданный моделью BPMSoft.
+     */
+    UsrCartographyMapProvider.prototype.usrRender = function(canvas, center) {
+        var model = this.model;
+        canvas.id = model.get("MapContainerId");
+        model.set("IsRendered", true);
+        model.renderMap(null, center);
+        var map = model.get("LeafletMap");
+        // Ветка со стартовым центром завершается до настройки подписи в BaseMapsModule.
+        map.attributionControl.setPrefix("");
+        map.eachLayer(this.usrFindTiles, this);
+        if (!this.tiles) {
+            throw new Error("Карта BPMSoft не содержит слоя тайлов.");
+        }
+        return map;
+    };
+
+    /**
+     * Находит подложку среди слоёв, созданных штатным провайдером.
+     * @param {Object} layer Слой карты Leaflet.
+     */
+    UsrCartographyMapProvider.prototype.usrFindTiles = function(layer) {
+        if (layer instanceof this.leaflet.TileLayer) {
+            this.tiles = layer;
+        }
+    };
+
+    /** Прекращает подготовку, освобождает карту, модель и модуль текущей панели. */
+    UsrCartographyMapProvider.prototype.usrDestroy = function() {
+        this.destroyed = true;
+        if (this.model) {
+            var map = this.model.get("LeafletMap");
+            if (map) {
+                map.remove();
+            }
+            this.model.destroy();
+            this.model = null;
+        }
+        if (this.module) {
+            this.module.destroy();
+            this.module = null;
+        }
+        this.tiles = this.leaflet = null;
+    };
+
+    return UsrCartographyMapProvider;
 });
