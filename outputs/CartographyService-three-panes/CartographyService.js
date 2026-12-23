@@ -3,7 +3,7 @@
  * Сначала прочитайте README.md, особенно проверку иерархии контейнеров.
  * Это исходный код для IDE конфигурации, не импортируемый пакет BPMSoft.
  */
-define("CartographyService", ["UsrCartographyMap", "css!UsrCartographyThreePaneStyles"], function(UsrCartographyMap) {
+define("CartographyService", ["UsrCartographyLayout", "css!UsrCartographyThreePaneStyles"], function(UsrCartographyLayout) {
     "use strict";
 
     var platform = window.BPMSoft || window.Terrasoft;
@@ -16,88 +16,18 @@ define("CartographyService", ["UsrCartographyMap", "css!UsrCartographyThreePaneS
             /** @inheritdoc */
             onRender: function() {
                 this.callParent(arguments);
-                this.usrStartThreePaneLayout();
+                if (!this._usrLayout) {
+                    this._usrLayout = new UsrCartographyLayout(this);
+                }
+                this._usrLayout.usrRender(document.getElementById(workspaceId));
             },
 
             /** @inheritdoc */
             onSectionModeChanged: function() {
                 this.callParent(arguments);
-                if (this._usrThreePaneState) {
-                    this._usrThreePaneState.schedule();
+                if (this._usrLayout) {
+                    this._usrLayout.usrSchedule();
                 }
-            },
-
-            /** Подключает раскладку и карту к текущему дереву элементов раздела. */
-            usrStartThreePaneLayout: function() {
-                this.usrStopThreePaneLayout();
-                var root = document.getElementById(workspaceId);
-                if (!root) {
-                    return;
-                }
-                var model = this;
-                var host = root.parentElement;
-                var state = { root: root, host: host, frame: null };
-
-                /** Подключает карту и наблюдение за её размером, когда контейнер появляется в разделе. */
-                function usrAttachMap() {
-                    var mapHost = root.querySelector(".usr-cartography-map");
-                    if (!mapHost) {
-                        return;
-                    }
-                    state.map = new UsrCartographyMap(mapHost);
-                    if (state.observer) {
-                        state.observer.observe(mapHost);
-                    }
-                }
-
-                /** Применяет режим карточки либо пересчитывает размеры панелей и видимой карты. */
-                state.refresh = function usrRefreshLayout() {
-                    state.frame = null;
-                    if (!document.documentElement.contains(root)) {
-                        return;
-                    }
-                    if (!state.map) {
-                        usrAttachMap();
-                    }
-                    // При открытии карточки возвращаем обычное расположение.
-                    var suspended = model.get("IsCardVisible") === true;
-                    root.classList.toggle("usr-cartography-three-pane--suspended", suspended);
-                    host.classList.toggle("usr-cartography-three-pane-host", !suspended);
-                    if (suspended) {
-                        root.style.removeProperty("height");
-                        return;
-                    }
-                    // Высота доступной рабочей области, за вычетом шапки и отступа.
-                    // Не задаём min-height в пикселях: на низком экране он дал бы
-                    // прокрутку всей страницы вместо внутренней прокрутки.
-                    var top = Math.max(0, root.getBoundingClientRect().top);
-                    var height = Math.max(0, Math.floor(window.innerHeight - top - 12));
-                    if (root.style.height !== height + "px") {
-                        root.style.height = height + "px";
-                    }
-                    if (state.map) {
-                        state.map.usrRefresh();
-                    }
-                };
-                /** Объединяет события изменения размеров в один пересчёт на кадр. */
-                state.schedule = function usrScheduleLayout() {
-                    if (state.frame === null) {
-                        state.frame = window.requestAnimationFrame(state.refresh);
-                    }
-                };
-                this._usrThreePaneState = state;
-                window.addEventListener("resize", state.schedule);
-                this.on("change:IsCardVisible", state.schedule, this);
-                // Учитываем изменение размеров контейнеров оболочки приложения.
-                if (window.ResizeObserver) {
-                    state.observer = new window.ResizeObserver(state.schedule);
-                    var ancestor = host;
-                    while (ancestor && ancestor !== document.body) {
-                        state.observer.observe(ancestor);
-                        ancestor = ancestor.parentElement;
-                    }
-                }
-                state.refresh();
             },
 
             /**
@@ -105,36 +35,15 @@ define("CartographyService", ["UsrCartographyMap", "css!UsrCartographyThreePaneS
              * @returns {UsrCartographyMap|null} Текущий экземпляр карты либо null вне рендера раздела.
              */
             usrGetTrackerMap: function() {
-                var state = this._usrThreePaneState;
-                return state && state.map || null;
-            },
-
-            /** Отменяет пересчёт и освобождает подписки, карту и стили текущего экземпляра. */
-            usrStopThreePaneLayout: function() {
-                var state = this._usrThreePaneState;
-                if (!state) {
-                    return;
-                }
-                window.removeEventListener("resize", state.schedule);
-                this.un("change:IsCardVisible", state.schedule, this);
-                if (state.observer) {
-                    state.observer.disconnect();
-                }
-                if (state.frame !== null) {
-                    window.cancelAnimationFrame(state.frame);
-                }
-                if (state.map) {
-                    state.map.usrDestroy();
-                }
-                state.host.classList.remove("usr-cartography-three-pane-host");
-                state.root.classList.remove("usr-cartography-three-pane--suspended");
-                state.root.style.removeProperty("height");
-                this._usrThreePaneState = null;
+                return this._usrLayout && this._usrLayout.map || null;
             },
 
             /** @inheritdoc */
             destroy: function() {
-                this.usrStopThreePaneLayout();
+                if (this._usrLayout) {
+                    this._usrLayout.usrDetach();
+                    this._usrLayout = null;
+                }
                 this.callParent(arguments);
             }
         },
@@ -150,7 +59,7 @@ define("CartographyService", ["UsrCartographyMap", "css!UsrCartographyThreePaneS
                 "values": {
                     "id": workspaceId,
                     "itemType": platform.ViewItemType.CONTAINER,
-                    "wrapClass": ["usr-cartography-three-pane"],
+                    "wrapClass": ["usr-cartography-workspace"],
                     "items": []
                 }
             },
@@ -162,52 +71,31 @@ define("CartographyService", ["UsrCartographyMap", "css!UsrCartographyThreePaneS
                 "values": {
                     "id": leftId,
                     "itemType": platform.ViewItemType.CONTAINER,
-                    "wrapClass": ["usr-cartography-three-pane__registry"],
+                    "wrapClass": ["usr-cartography-registry"],
                     "items": []
                 }
             },
             {
                 "operation": "insert",
-                "name": "UsrCartographyRight",
+                "name": "UsrCartographySplitter",
                 "parentName": "UsrCartographyWorkspace",
                 "propertyName": "items",
                 "values": {
+                    "id": "UsrCartographySplitter",
                     "itemType": platform.ViewItemType.CONTAINER,
-                    "wrapClass": ["usr-cartography-three-pane__right"],
-                    "items": []
-                }
-            },
-            {
-                "operation": "insert",
-                "name": "UsrCartographyTopContent",
-                "parentName": "UsrCartographyRight",
-                "propertyName": "items",
-                "values": {
-                    "itemType": platform.ViewItemType.CONTAINER,
-                    "wrapClass": ["usr-cartography-three-pane__content", "usr-cartography-three-pane__map-panel"],
+                    "wrapClass": ["usr-cartography-splitter"],
                     "items": []
                 }
             },
             {
                 "operation": "insert",
                 "name": "UsrCartographyMapHost",
-                "parentName": "UsrCartographyTopContent",
+                "parentName": "UsrCartographyWorkspace",
                 "propertyName": "items",
                 "values": {
                     "id": "UsrCartographyMapHost",
                     "itemType": platform.ViewItemType.CONTAINER,
                     "wrapClass": ["usr-cartography-map"],
-                    "items": []
-                }
-            },
-            {
-                "operation": "insert",
-                "name": "UsrCartographyBottomContent",
-                "parentName": "UsrCartographyRight",
-                "propertyName": "items",
-                "values": {
-                    "itemType": platform.ViewItemType.CONTAINER,
-                    "wrapClass": ["usr-cartography-three-pane__content"],
                     "items": []
                 }
             },

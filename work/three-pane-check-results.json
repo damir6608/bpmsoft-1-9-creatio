@@ -6,7 +6,7 @@
       "height": 768,
       "workspaceHeight": 676,
       "equalColumns": true,
-      "equalRightRows": true,
+      "fullHeightMap": true,
       "pageOverflow": false
     },
     {
@@ -14,7 +14,7 @@
       "height": 1080,
       "workspaceHeight": 988,
       "equalColumns": true,
-      "equalRightRows": true,
+      "fullHeightMap": true,
       "pageOverflow": false
     },
     {
@@ -22,13 +22,15 @@
       "height": 520,
       "workspaceHeight": 428,
       "equalColumns": true,
-      "equalRightRows": true,
+      "fullHeightMap": true,
       "pageOverflow": false
     }
   ],
-  "mapHostSize": "passed",
   "independentScroll": "passed",
   "modeSwitch": "passed",
+  "splitter": "passed",
+  "keyboard": "passed",
+  "resize": "passed",
   "cleanup": "passed",
   "limitations": "Synthetic DOM with a map test double. Does not cover the BPMSoft runtime, inherited schema, actual filters or data loading."
 }

@@ -1,5 +1,6 @@
 const fs = require('node:fs');
 const vm = require('node:vm');
+const { getEventListeners } = require('node:events');
 const assert = require('node:assert/strict');
 const path = require('node:path');
 const directory = path.resolve('outputs/CartographyService-three-panes');
@@ -20,17 +21,60 @@ const host = { parentElement: body, classList: classList() };
 let top = 110;
 let hasWorkspace = true;
 let mapHost = { id: 'UsrCartographyMapHost' };
+const splitter = Object.assign(new EventTarget(), {
+    classList: classList(),
+    offsetWidth: 16,
+    /** Имитирует фокус клавиатуры на разделителе. */
+    focus() {},
+    /**
+     * Запоминает атрибут разделителя для проверки доступности.
+     * @param {string} name Имя атрибута.
+     * @param {string|number} value Устанавливаемое значение.
+     */
+    setAttribute(name, value) { this[name] = String(value); },
+    /**
+     * Запоминает захваченный указатель.
+     * @param {number} id Идентификатор указателя.
+     */
+    setPointerCapture(id) { this.captured = id; },
+    /**
+     * Проверяет принадлежность указателя разделителю.
+     * @param {number} id Идентификатор указателя.
+     * @returns {boolean} Признак активного захвата.
+     */
+    hasPointerCapture(id) { return this.captured === id; },
+    /**
+     * Завершает захват активного указателя.
+     * @param {number} id Идентификатор указателя.
+     */
+    releasePointerCapture(id) { assert.equal(this.captured, id); delete this.captured; }
+});
 const root = {
     parentElement: host,
     classList: classList(),
-    style: { removeProperty(name) { delete this[name]; } },
-    getBoundingClientRect: () => ({ top }),
+    style: {
+        /**
+         * Сохраняет значение свойства CSS.
+         * @param {string} name Имя свойства.
+         * @param {string} value Новое значение.
+         */
+        setProperty(name, value) { this[name] = value; },
+        removeProperty(name) { delete this[name]; }
+    },
     /**
-     * Находит контейнер карты внутри рабочей области.
-     * @param {string} selector Селектор контейнера.
-     * @returns {object|null} Имитация узла карты, если он присутствует.
+     * Имитирует размеры рабочей области.
+     * @returns {object} Верхняя граница и ширина в пикселях.
      */
-    querySelector: selector => selector === '.usr-cartography-map' ? mapHost : null
+    getBoundingClientRect: () => ({ top, width: 1016 }),
+    /**
+     * Находит дочерний элемент рабочей области.
+     * @param {string} selector Селектор карты или разделителя.
+     * @returns {object|null} Имитация узла, если он присутствует.
+     */
+    querySelector: selector => ({
+        '.usr-cartography-splitter': splitter,
+        '.usr-cartography-map': mapHost
+    })[selector] || null
 };
 let activeMap = null;
 class UsrCartographyMap {
@@ -61,7 +105,7 @@ class UsrCartographyMap {
 const listeners = new Map();
 const frames = new Map();
 let sequence = 0;
-let definition;
+const modules = { UsrCartographyMap };
 let activeObservers = 0;
 const fakeWindow = {
     BPMSoft: { ViewItemType: { CONTAINER: 7 } },
@@ -90,25 +134,29 @@ const context = {
     window: fakeWindow,
     document: fakeDocument,
     /**
-     * Загружает модель раздела с имитацией модуля карты.
+     * Загружает класс раскладки и модель раздела с имитацией модуля карты.
      * @param {string} name Имя схемы.
      * @param {string[]} dependencies Имена зависимостей в порядке аргументов фабрики.
      * @param {Function} factory Фабрика модели раздела.
      */
     define(name, dependencies, factory) {
-        assert.equal(name, 'CartographyService');
-        assert.deepEqual(Array.from(dependencies), ['UsrCartographyMap', 'css!UsrCartographyThreePaneStyles']);
-        definition = factory(UsrCartographyMap);
+        const expected = {
+            UsrCartographyLayout: ['UsrCartographyMap'],
+            CartographyService: ['UsrCartographyLayout', 'css!UsrCartographyThreePaneStyles']
+        };
+        assert.deepEqual(Array.from(dependencies), expected[name]);
+        modules[name] = factory(...dependencies.map(id => modules[id]));
     }
 };
-vm.runInNewContext(fs.readFileSync(path.join(directory, 'CartographyService.js'), 'utf8'), context);
+for (const name of ['UsrCartographyLayout', 'CartographyService']) {
+    vm.runInNewContext(fs.readFileSync(path.join(directory, name + '.js'), 'utf8'), context);
+}
+const definition = modules.CartographyService;
 const parents = {
     UsrCartographyWorkspace: 'SectionContainer',
     UsrCartographyRegistry: 'UsrCartographyWorkspace',
-    UsrCartographyRight: 'UsrCartographyWorkspace',
-    UsrCartographyTopContent: 'UsrCartographyRight',
-    UsrCartographyMapHost: 'UsrCartographyTopContent',
-    UsrCartographyBottomContent: 'UsrCartographyRight',
+    UsrCartographySplitter: 'UsrCartographyWorkspace',
+    UsrCartographyMapHost: 'UsrCartographyWorkspace',
     QuickFilterViewContainer: 'UsrCartographyRegistry',
     DataViewsContainer: 'UsrCartographyRegistry'
 };
@@ -122,7 +170,7 @@ for (const [name, parent] of Object.entries(parents)) {
 const mapValues = definition.diff.find(item => item.name === 'UsrCartographyMapHost').values;
 assert.equal(mapValues.id, mapHost.id);
 assert.ok(mapValues.wrapClass.includes('usr-cartography-map'));
-assert.ok(definition.diff.find(item => item.name === 'UsrCartographyTopContent').values.wrapClass.includes('usr-cartography-three-pane__map-panel'));
+assert.ok(definition.diff.find(item => item.name === 'UsrCartographySplitter').values.wrapClass.includes('usr-cartography-splitter'));
 assert.equal(definition.diff.find(item => item.name === 'DataGrid').values.controlConfig.scrollElId, 'UsrCartographyRegistry');
 
 const events = new Map();
@@ -139,9 +187,18 @@ function flush() {
     frames.clear();
     pending.forEach(callback => callback());
 }
+/**
+ * Посылает разделителю событие основного указателя.
+ * @param {string} type Тип события указателя.
+ * @param {number} x Положение указателя по горизонтали в пикселях.
+ * @param {number} [id] Идентификатор указателя.
+ */
+function usrPointer(type, x, id = 1) {
+    splitter.dispatchEvent(Object.assign(new Event(type), { pointerId: id, clientX: x, button: 0, isPrimary: true }));
+}
 model.onRender();
 assert.equal(root.style.height, '646px');
-assert.ok(host.classList.contains('usr-cartography-three-pane-host'));
+assert.ok(host.classList.contains('usr-cartography-host'));
 const firstMap = activeMap;
 assert.ok(firstMap);
 const afterRender = firstMap.refreshes;
@@ -150,11 +207,25 @@ listeners.get('resize').forEach(callback => callback());
 flush();
 assert.equal(root.style.height, '398px');
 assert.ok(firstMap.refreshes > afterRender);
+assert.equal(splitter['aria-valuenow'], '50');
+const beforeDrag = firstMap.refreshes;
+usrPointer('pointerdown', 500);
+usrPointer('pointermove', 530);
+usrPointer('pointermove', 600);
+usrPointer('pointerup', 600, 2);
+assert.equal(splitter.captured, 1);
+assert.equal(frames.size, 1);
+flush();
+assert.equal(firstMap.refreshes, beforeDrag + 1);
+assert.equal(splitter['aria-valuenow'], '60');
 cardVisible = true;
 events.get('change:IsCardVisible').forEach(callback => callback());
 flush();
-assert.ok(root.classList.contains('usr-cartography-three-pane--suspended'));
+assert.ok(root.classList.contains('usr-cartography-workspace--suspended'));
 assert.equal(root.style.height, undefined);
+assert.equal(splitter.captured, undefined);
+usrPointer('pointermove', 400);
+assert.equal(frames.size, 0);
 const beforeReturn = firstMap.refreshes;
 listeners.get('resize').forEach(callback => callback());
 flush();
@@ -165,7 +236,19 @@ flush();
 assert.equal(root.style.height, '398px');
 assert.equal(activeMap, firstMap);
 assert.ok(firstMap.refreshes > beforeReturn);
+assert.equal(splitter['aria-valuenow'], '60');
+usrPointer('pointerdown', 600);
+listeners.get('blur').forEach(callback => callback(new Event('blur')));
+assert.equal(splitter.captured, undefined);
+usrPointer('pointerdown', 600);
+usrPointer('pointercancel', 600);
+assert.equal(splitter.captured, undefined);
+usrPointer('pointerdown', 600);
 model.onRender();
+assert.equal(splitter.captured, undefined);
+assert.equal(splitter['aria-valuenow'], '60');
+assert.equal(getEventListeners(splitter, 'pointermove').length, 1);
+assert.equal(listeners.get('blur').size, 1);
 assert.ok(activeMap);
 assert.notEqual(activeMap, firstMap);
 assert.equal(listeners.get('resize').size, 1);
@@ -185,26 +268,39 @@ model.onRender();
 assert.equal(listeners.get('resize').size, 0);
 assert.equal(events.get('change:IsCardVisible').size, 0);
 assert.equal(activeObservers, 0);
+assert.equal(getEventListeners(splitter, 'pointerdown').length, 0);
 hasWorkspace = true;
+fakeWindow.ResizeObserver = undefined;
 mapHost = { id: 'UsrCartographyMapHost' };
 model.onRender();
 assert.ok(activeMap);
+usrPointer('pointerdown', 600);
+usrPointer('pointermove', 450);
+flush();
+assert.equal(splitter['aria-valuenow'], '45');
 model.onSectionModeChanged();
 assert.equal(frames.size, 1);
 model.destroy();
+assert.equal(splitter.captured, undefined);
+assert.equal(root.style['--usr-registry-share'], undefined);
+for (const name of ['pointerdown', 'pointermove', 'pointerup', 'pointercancel', 'lostpointercapture', 'keydown', 'dblclick']) {
+    assert.equal(getEventListeners(splitter, name).length, 0, name);
+}
+assert.equal(listeners.get('blur').size, 0);
 assert.equal(activeMap, null);
 assert.equal(frames.size, 0);
 assert.equal(listeners.get('resize').size, 0);
 assert.equal(events.get('change:IsCardVisible').size, 0);
 assert.equal(activeObservers, 0);
 assert.equal(root.style.height, undefined);
-assert.ok(!host.classList.contains('usr-cartography-three-pane-host'));
+assert.ok(!host.classList.contains('usr-cartography-host'));
 assert.ok(parentCalls >= 4);
 console.log(JSON.stringify({
     javascriptSyntax: files.length + ' files passed',
     amdDefinition: 'passed',
     viewportHeightUpdates: 'passed',
     cardMode: 'passed',
+    splitterLifecycle: 'passed',
     rerenderAndCleanup: 'passed',
     missingContainers: 'passed',
     mapLifecycle: 'passed with a test double'

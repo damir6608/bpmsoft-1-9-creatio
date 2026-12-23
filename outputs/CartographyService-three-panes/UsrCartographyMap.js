@@ -12,7 +12,7 @@ define("UsrCartographyMap", ["UsrCartographyMapProvider", "UsrCartographyTracker
     /**
      * Создаёт один экземпляр карты в выделенном контейнере раздела.
      * @constructor
-     * @param {HTMLElement} host Узел UsrCartographyMapHost в верхней правой панели.
+     * @param {HTMLElement} host Узел UsrCartographyMapHost в правой панели.
      */
     function UsrCartographyMap(host) {
         this.host = host;

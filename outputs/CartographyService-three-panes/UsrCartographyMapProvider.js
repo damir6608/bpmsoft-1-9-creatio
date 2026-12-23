@@ -21,7 +21,7 @@ define("UsrCartographyMapProvider", ["MapsUtilities"], function(MapsUtilities) {
      * @returns {Promise<Object>} Проверенная конфигурация провайдера с необязательным полем mapsModuleName.
      */
     function usrGetMapsProviderConfig() {
-        return MapsUtilities.getMapsProviderAsync().then(function(config) {
+        return MapsUtilities.getMapsProviderConfigAsync().then(function(config) {
             var valid = config && (config.isValid == null ?
                 BPMSoft.MapsUtilities.validateMapsProviderConfig(config) : config.isValid);
             return valid ? config : Promise.reject("provider");
@@ -92,7 +92,7 @@ define("UsrCartographyMapProvider", ["MapsUtilities"], function(MapsUtilities) {
 
     /**
      * Создаёт подложку штатным методом без адресных маркеров и запоминает слой для событий загрузки.
-     * @param {HTMLElement} canvas Видимый пустой узел для карты в правой верхней панели.
+     * @param {HTMLElement} canvas Видимый пустой узел для карты в правой панели.
      * @param {number[]} center Начальные широта и долгота в градусах.
      * @returns {Object} Экземпляр LeafletMap, созданный моделью BPMSoft.
      */

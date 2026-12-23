@@ -10,7 +10,7 @@ const tile = '<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256">'
     '<rect width="256" height="256" fill="#e6eee9" stroke="#d2dfd8"/></svg>';
 
 /**
- * Проверяет инициализацию, управление картой, отказы сервисов и очистку после повторного рендера.
+ * Проверяет запуск карты, управление, изменение ширины панелей, отказы сервисов и очистку после рендера.
  * @returns {Promise<void>} Завершение проверок в Edge.
  */
 async function usrCheckMap() {
@@ -54,14 +54,10 @@ async function usrCheckMap() {
         });
         await page.setContent(`<!DOCTYPE html><base href="https://test.invalid/">
             <style>body{margin:80px 16px 0}</style>
-            <main><section id="UsrCartographyWorkspace" class="usr-cartography-three-pane">
-                <div class="usr-cartography-three-pane__registry"><input aria-label="Фильтр"></div>
-                <div class="usr-cartography-three-pane__right">
-                    <div class="usr-cartography-three-pane__content usr-cartography-three-pane__map-panel">
-                        <div class="usr-cartography-map"></div>
-                    </div>
-                    <div class="usr-cartography-three-pane__content"></div>
-                </div>
+            <main><section id="UsrCartographyWorkspace" class="usr-cartography-workspace">
+                <div id="UsrCartographyRegistry" class="usr-cartography-registry"><input aria-label="Фильтр"></div>
+                <div id="UsrCartographySplitter" class="usr-cartography-splitter"></div>
+                <div id="UsrCartographyMapHost" class="usr-cartography-map"></div>
             </section></main>`);
         const styles = fs.readFileSync(path.join(directory, 'UsrCartographyThreePaneStyles.less'), 'utf8');
         await page.addStyleTag({ content: (await less.render(styles)).css });
@@ -133,7 +129,8 @@ async function usrCheckMap() {
             };
             define('MapsUtilities', BPMSoft.MapsUtilities);
         });
-        for (const name of ['UsrCartographyMapProvider', 'UsrCartographyTrackers', 'UsrCartographyMap', 'CartographyService']) {
+        for (const name of ['UsrCartographyMapProvider', 'UsrCartographyTrackers', 'UsrCartographyMap',
+            'UsrCartographyLayout', 'CartographyService']) {
             await page.addScriptTag({ path: path.join(directory, name + '.js') });
         }
         await page.evaluate(() => new Promise((resolve, reject) => {
@@ -181,8 +178,9 @@ async function usrCheckMap() {
             await page.waitForFunction(() => {
                 const size = view().map.getSize();
                 const host = view().host;
+                const workspace = document.querySelector('section').getBoundingClientRect();
                 return size.x === host.clientWidth && size.y === host.clientHeight &&
-                    document.querySelector('section').getBoundingClientRect().bottom === window.innerHeight - 12;
+                    workspace.bottom === window.innerHeight - 12 && host.offsetHeight === workspace.height;
             });
             assert.ok(await markers.evaluateAll(items => items.every(item => {
                 const rect = item.getBoundingClientRect();
@@ -215,6 +213,24 @@ async function usrCheckMap() {
         await markers.first().click();
         assert.match(await popup.innerText(), /<b>Данные<\/b>/);
         assert.equal(await popup.locator('b').count(), 0);
+        for (const delta of [90, -90]) {
+            const bar = await page.locator('#UsrCartographySplitter').boundingBox();
+            const width = await map.evaluate(host => host.clientWidth);
+            const x = bar.x + bar.width / 2;
+            const y = bar.y + bar.height / 2;
+            await page.mouse.move(x, y);
+            await page.mouse.down();
+            await page.mouse.move(x + delta, y, { steps: 4 });
+            await page.mouse.up();
+            await page.waitForFunction(expected => {
+                const { map, host } = view();
+                const size = map.getSize();
+                return Math.abs(host.clientWidth - expected) <= 1 &&
+                    size.x === host.clientWidth && size.y === host.clientHeight;
+            }, width - delta);
+            assert.ok(await page.evaluate(() => firstMap === view().map && providerCalls === 1));
+            assert.ok(await popup.isVisible());
+        }
         assert.equal(await page.evaluate(() => view().route.getLatLngs().length), 3);
         await page.evaluate(() => { window.card = true; model.onSectionModeChanged(); });
         await map.waitFor({ state: 'hidden' });
@@ -222,7 +238,7 @@ async function usrCheckMap() {
         await page.evaluate(() => { window.card = false; model.onSectionModeChanged(); });
         await map.waitFor();
         assert.ok(await page.evaluate(() => firstMap === view().map && view().map.getSize().x === view().host.clientWidth));
-        await page.setViewportSize({ width: 1000, height: 480 });
+        await page.setViewportSize({ width: 1000, height: 278 });
         await page.waitForFunction(() => {
             const panel = view().host.getBoundingClientRect();
             const popup = document.querySelector('.usr-map-info').getBoundingClientRect();
@@ -318,23 +334,28 @@ async function usrCheckMap() {
         await page.evaluate(() => model.destroy());
         assert.equal(await map.evaluate(host => host.childElementCount), 0);
 
-        // При onRender() реестр уже на странице, а узел карты может появиться позже.
+        // После onRender() разделитель и карта могут появиться без изменения размера рабочей области.
         const beforeLateHost = await page.evaluate(() => {
             window.detachedHost = document.querySelector('.usr-cartography-map');
+            window.detachedSplitter = document.querySelector('.usr-cartography-splitter');
             detachedHost.remove();
+            detachedSplitter.remove();
             model.onRender();
             return providerCalls;
         });
-        await page.evaluate(() => {
-            document.querySelector('.usr-cartography-three-pane__map-panel').appendChild(detachedHost);
-            window.dispatchEvent(new Event('resize'));
+        await page.evaluate(async () => {
+            await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+            document.getElementById('UsrCartographyWorkspace').append(detachedSplitter, detachedHost);
         });
         await map.locator('.leaflet-tile-loaded').first().waitFor();
+        await page.getByRole('separator').press('ArrowLeft');
+        await page.waitForFunction(() => Number(detachedSplitter.getAttribute('aria-valuenow')) < 50 &&
+            view().map.getSize().x === view().host.clientWidth);
         assert.equal(await page.evaluate(() => providerCalls), beforeLateHost + 1);
         assert.equal(await markers.count(), 4);
         await page.evaluate(() => model.destroy());
         assert.deepEqual(errors, []);
-        console.log('Edge, RequireJS, Leaflet 1.9.4, LESS: карта, трекеры, линия, размеры, отказы и очистка прошли проверку. BaseMapsModule и YandexMapsModule из .md, окружение и тайлы имитированы.');
+        console.log('В Edge с RequireJS, Leaflet 1.9.4 и LESS проверены карта, трекеры, линия, разделитель, размеры, отказы и очистка. BaseMapsModule и YandexMapsModule из .md, окружение и тайлы имитированы.');
     } finally {
         await browser.close();
     }
