@@ -36,10 +36,18 @@ define("CartographyService", ["UsrCartographyMap", "css!UsrCartographyThreePaneS
                 }
                 var model = this;
                 var host = root.parentElement;
-                var mapHost = root.querySelector(".usr-cartography-map");
                 var state = { root: root, host: host, frame: null };
-                if (mapHost) {
+
+                /** Подключает карту и наблюдение за её размером, когда контейнер появляется в разделе. */
+                function usrAttachMap() {
+                    var mapHost = root.querySelector(".usr-cartography-map");
+                    if (!mapHost) {
+                        return;
+                    }
                     state.map = new UsrCartographyMap(mapHost);
+                    if (state.observer) {
+                        state.observer.observe(mapHost);
+                    }
                 }
 
                 /** Применяет режим карточки либо пересчитывает размеры панелей и видимой карты. */
@@ -47,6 +55,9 @@ define("CartographyService", ["UsrCartographyMap", "css!UsrCartographyThreePaneS
                     state.frame = null;
                     if (!document.documentElement.contains(root)) {
                         return;
+                    }
+                    if (!state.map) {
+                        usrAttachMap();
                     }
                     // При открытии карточки возвращаем обычное расположение.
                     var suspended = model.get("IsCardVisible") === true;
@@ -80,9 +91,6 @@ define("CartographyService", ["UsrCartographyMap", "css!UsrCartographyThreePaneS
                 // Учитываем изменение размеров контейнеров оболочки приложения.
                 if (window.ResizeObserver) {
                     state.observer = new window.ResizeObserver(state.schedule);
-                    if (mapHost) {
-                        state.observer.observe(mapHost);
-                    }
                     var ancestor = host;
                     while (ancestor && ancestor !== document.body) {
                         state.observer.observe(ancestor);

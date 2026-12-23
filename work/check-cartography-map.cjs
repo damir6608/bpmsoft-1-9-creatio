@@ -26,6 +26,7 @@ async function usrCheckMap() {
         page.on('pageerror', error => errors.push(error.message));
         await page.route('**/*', route => {
             const url = new URL(route.request().url());
+            if (url.href === 'https://test.invalid/MissingMapsModule.js') return route.abort();
             if (url.origin === 'https://provider.invalid') {
                 const mode = url.pathname.split('/')[1];
                 if (!/^\/[a-z]+\/\d+\/\d+\/\d+$/.test(url.pathname) || url.search !== '?token=fixture') {
@@ -80,6 +81,17 @@ async function usrCheckMap() {
         await installMapFixture(page, directory);
         await page.evaluate(() => {
             window.providerCalls = 0;
+            /**
+             * Сохраняет список прямых зависимостей адаптера при загрузке через RequireJS.
+             * @param {object} context Контекст RequireJS.
+             * @param {object} module Загруженный модуль с идентификатором id.
+             * @param {object[]} dependencies Зависимости модуля с идентификаторами id.
+             */
+            requirejs.onResourceLoad = function(context, module, dependencies) {
+                if (module.id === 'UsrCartographyMapProvider') {
+                    window.providerDependencies = dependencies.map(item => item.id);
+                }
+            };
             // Проверяем выбор имени из MapsUtilities.open без зависимости от реализации OsmMapsModule.
             define('OsmMapsModule', ['BaseMapsModule'], BaseMapsModule => class extends BaseMapsModule {
                 /** @inheritdoc */
@@ -104,6 +116,7 @@ async function usrCheckMap() {
                         yandexMapsTilesApiKey: 'fixture',
                         yandexMapsJavaScriptApiGeocoderKey: 'unused'
                     };
+                    if (mode === 'module') config.mapsModuleName = 'MissingMapsModule';
                     if (mode === 'late') return new Promise(resolve => delayed.push(() => resolve(config)));
                     return Promise.resolve(config);
                 },
@@ -139,6 +152,8 @@ async function usrCheckMap() {
         const select = map.locator('select');
         const popup = map.locator('.usr-map-info');
         const notice = map.locator('.usr-map-notice');
+        assert.deepEqual(await page.evaluate(() => window.providerDependencies), ['MapsUtilities']);
+        assert.equal(await page.evaluate(() => requirejs.defined('BaseMapsModule')), false);
         assert.equal(await markers.count(), 0);
         assert.equal(requests, 0);
         assert.equal(await page.evaluate(() => providerCalls), 0);
@@ -228,7 +243,7 @@ async function usrCheckMap() {
         assert.equal(await logo.count(), 0);
         const failures = [
             ['invalid', /настройки/], ['unverified', /настройки/], ['rejected', /настройки/],
-            ['missing', /настройки/], ['network', /подложку/]
+            ['missing', /настройки/], ['network', /подложку/], ['module', /модуль карты/]
         ];
         for (const [mode, message] of failures) {
             await page.evaluate(mode => { window.mode = mode; model.onRender(); }, mode);
@@ -302,6 +317,22 @@ async function usrCheckMap() {
         assert.equal(await markers.count(), 4);
         await page.evaluate(() => model.destroy());
         assert.equal(await map.evaluate(host => host.childElementCount), 0);
+
+        // При onRender() реестр уже на странице, а узел карты может появиться позже.
+        const beforeLateHost = await page.evaluate(() => {
+            window.detachedHost = document.querySelector('.usr-cartography-map');
+            detachedHost.remove();
+            model.onRender();
+            return providerCalls;
+        });
+        await page.evaluate(() => {
+            document.querySelector('.usr-cartography-three-pane__map-panel').appendChild(detachedHost);
+            window.dispatchEvent(new Event('resize'));
+        });
+        await map.locator('.leaflet-tile-loaded').first().waitFor();
+        assert.equal(await page.evaluate(() => providerCalls), beforeLateHost + 1);
+        assert.equal(await markers.count(), 4);
+        await page.evaluate(() => model.destroy());
         assert.deepEqual(errors, []);
         console.log('Edge, RequireJS, Leaflet 1.9.4, LESS: карта, трекеры, линия, размеры, отказы и очистка прошли проверку. BaseMapsModule и YandexMapsModule из .md, окружение и тайлы имитированы.');
     } finally {

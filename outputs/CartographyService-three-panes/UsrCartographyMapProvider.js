@@ -1,15 +1,16 @@
 /* Панель использует модель и картографический сервис установленной версии BPMSoft. */
-define("UsrCartographyMapProvider", ["require"], function(require) {
+define("UsrCartographyMapProvider", ["MapsUtilities"], function(MapsUtilities) {
     "use strict";
 
     /**
-     * Загружает зависимость карты отдельно от реестра.
-     * @param {string} name Имя модуля конфигурации BPMSoft.
-     * @returns {Promise} Экспорт AMD-модуля либо ошибка загрузки.
+     * Загружает класс карты через глобальный загрузчик AMD при показе панели.
+     * @param {string} name Имя базового модуля или модуля выбранного провайдера BPMSoft.
+     * @returns {Promise<Function>} Класс карты из загруженного модуля.
      */
-    function usrRequire(name) {
+    function usrLoadMapClass(name) {
         return new Promise(function(resolve, reject) {
-            require([name], resolve, function() {
+            var loadModule = window.requirejs || window.require;
+            loadModule([name], resolve, function() {
                 reject("module");
             });
         });
@@ -17,10 +18,9 @@ define("UsrCartographyMapProvider", ["require"], function(require) {
 
     /**
      * Получает конфигурацию выбранного сервиса тем же способом, что и AccountSectionV2.
-     * @param {Object} MapsUtilities Штатный AMD-модуль работы с картами.
-     * @returns {Promise} Проверенная конфигурация провайдера с необязательным полем mapsModuleName.
+     * @returns {Promise<Object>} Проверенная конфигурация провайдера с необязательным полем mapsModuleName.
      */
-    function usrGetMapsProviderConfig(MapsUtilities) {
+    function usrGetMapsProviderConfig() {
         return MapsUtilities.getMapsProviderAsync().then(function(config) {
             var valid = config && (config.isValid == null ?
                 BPMSoft.MapsUtilities.validateMapsProviderConfig(config) : config.isValid);
@@ -44,11 +44,7 @@ define("UsrCartographyMapProvider", ["require"], function(require) {
      */
     UsrCartographyMapProvider.prototype.usrLoad = function() {
         var provider = this;
-        return usrRequire("MapsUtilities").then(function(utilities) {
-            if (!provider.destroyed) {
-                return usrGetMapsProviderConfig(utilities);
-            }
-        }).then(function(config) {
+        return usrGetMapsProviderConfig().then(function(config) {
             if (!provider.destroyed) {
                 return provider.usrLoadModule(config);
             }
@@ -63,9 +59,9 @@ define("UsrCartographyMapProvider", ["require"], function(require) {
     UsrCartographyMapProvider.prototype.usrLoadModule = function(config) {
         var provider = this;
         var name = config.mapsModuleName == null ? "OsmMapsModule" : config.mapsModuleName;
-        return usrRequire("BaseMapsModule").then(function() {
+        return usrLoadMapClass("BaseMapsModule").then(function() {
             if (!provider.destroyed) {
-                return usrRequire(name);
+                return usrLoadMapClass(name);
             }
         }).then(function(MapModule) {
             if (!provider.destroyed) {
