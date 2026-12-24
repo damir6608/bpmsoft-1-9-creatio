@@ -83,19 +83,67 @@ define("CartographyService", ["UsrCartographyLayout", "css!UsrCartographyThreePa
                 "values": {
                     "id": "UsrCartographySplitter",
                     "itemType": platform.ViewItemType.CONTAINER,
-                    "wrapClass": ["usr-cartography-splitter"],
+                    "wrapClass": ["usr-cartography-splitter", "usr-cartography-splitter--vertical"],
+                    "items": []
+                }
+            },
+            {
+                "operation": "insert",
+                "name": "UsrCartographyRight",
+                "parentName": "UsrCartographyWorkspace",
+                "propertyName": "items",
+                "values": {
+                    "id": "UsrCartographyRight",
+                    "itemType": platform.ViewItemType.CONTAINER,
+                    "wrapClass": ["usr-cartography-right"],
+                    "items": []
+                }
+            },
+            {
+                "operation": "insert",
+                "name": "UsrCartographyTopContent",
+                "parentName": "UsrCartographyRight",
+                "propertyName": "items",
+                "values": {
+                    "id": "UsrCartographyTopContent",
+                    "itemType": platform.ViewItemType.CONTAINER,
+                    "wrapClass": ["usr-cartography-top"],
                     "items": []
                 }
             },
             {
                 "operation": "insert",
                 "name": "UsrCartographyMapHost",
-                "parentName": "UsrCartographyWorkspace",
+                "parentName": "UsrCartographyTopContent",
                 "propertyName": "items",
                 "values": {
                     "id": "UsrCartographyMapHost",
                     "itemType": platform.ViewItemType.CONTAINER,
                     "wrapClass": ["usr-cartography-map"],
+                    "items": []
+                }
+            },
+            {
+                "operation": "insert",
+                "name": "UsrCartographyHorizontalSplitter",
+                "parentName": "UsrCartographyRight",
+                "propertyName": "items",
+                "values": {
+                    "id": "UsrCartographyHorizontalSplitter",
+                    "itemType": platform.ViewItemType.CONTAINER,
+                    "wrapClass": ["usr-cartography-splitter", "usr-cartography-splitter--horizontal"],
+                    "items": []
+                }
+            },
+            {
+                "operation": "insert",
+                "name": "UsrCartographyBottomContent",
+                "parentName": "UsrCartographyRight",
+                "propertyName": "items",
+                "values": {
+                    "id": "UsrCartographyBottomContent",
+                    "itemType": platform.ViewItemType.CONTAINER,
+                    "wrapClass": ["usr-cartography-bottom"],
                     "items": []
                 }
             },

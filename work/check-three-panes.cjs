@@ -43,7 +43,7 @@ async function usrCheckLayout() {
                 if (name === 'CartographyService') window.sectionDefinition = modules[name];
             };
         });
-        for (const name of ['UsrCartographyLayout', 'CartographyService']) {
+        for (const name of ['UsrCartographyPaneSplitter', 'UsrCartographyLayout', 'CartographyService']) {
             await page.addScriptTag({ path: path.join(directory, name + '.js') });
         }
         await page.evaluate(() => {
@@ -73,6 +73,11 @@ async function usrCheckLayout() {
                     Object.assign(nodes[operation.name].values, operation.values);
                 }
             }
+            /**
+             * Строит DOM-дерево из результата применения операций diff.
+             * @param {object} node Описание узла с именем name, настройками values и потомками items.
+             * @returns {HTMLElement} Корневой элемент отрисованного поддерева.
+             */
             const render = node => {
                 const element = document.createElement('div');
                 element.id = node.values.id || node.name;
@@ -83,6 +88,9 @@ async function usrCheckLayout() {
                 }
                 if (node.name === 'DataGrid') {
                     element.innerHTML = Array.from({ length: 100 }, (_, index) => '<div class="row">Запись ' + index + '</div>').join('');
+                }
+                if (node.name === 'UsrCartographyBottomContent') {
+                    element.innerHTML = '<div style="height:1800px">Содержимое нижней панели</div>';
                 }
                 node.items.forEach(child => element.appendChild(render(child)));
                 return element;
@@ -101,14 +109,25 @@ async function usrCheckLayout() {
         });
         const root = page.locator('#UsrCartographyWorkspace');
         const registry = page.locator('#UsrCartographyRegistry');
-        const splitter = page.getByRole('separator');
-        const map = page.locator('#UsrCartographyMapHost');
+        const vertical = page.locator('#UsrCartographySplitter');
+        const right = page.locator('#UsrCartographyRight');
+        const horizontal = page.locator('#UsrCartographyHorizontalSplitter');
+        const map = page.locator('#UsrCartographyTopContent > #UsrCartographyMapHost');
+        const bottom = page.locator('#UsrCartographyBottomContent');
         assert.deepEqual(await root.evaluate(node => Array.from(node.children, child => child.id)),
-            ['UsrCartographyRegistry', 'UsrCartographySplitter', 'UsrCartographyMapHost']);
+            ['UsrCartographyRegistry', 'UsrCartographySplitter', 'UsrCartographyRight']);
+        assert.deepEqual(await right.evaluate(node => Array.from(node.children, child => child.id)),
+            ['UsrCartographyTopContent', 'UsrCartographyHorizontalSplitter', 'UsrCartographyBottomContent']);
         assert.deepEqual(await registry.evaluate(node => Array.from(node.children, child => child.id)),
             ['QuickFilterViewContainer', 'DataViewsContainer']);
-        assert.equal(await splitter.getAttribute('aria-orientation'), 'vertical');
-        assert.equal(await splitter.evaluate(node => node.tabIndex), 0);
+        assert.equal(await map.count(), 1);
+        assert.equal(await page.getByRole('separator').count(), 2);
+        assert.equal(await vertical.getAttribute('aria-orientation'), 'vertical');
+        assert.equal(await horizontal.getAttribute('aria-orientation'), 'horizontal');
+        for (const splitter of [vertical, horizontal]) {
+            assert.equal(await splitter.evaluate(node => node.tabIndex), 0);
+            assert.equal(await splitter.getAttribute('aria-valuenow'), '50');
+        }
         assert.equal(await page.evaluate(() => window.gridScrollTarget), 'UsrCartographyRegistry');
         const results = [];
         for (const [width, height] of [[1366, 768], [1920, 1080], [1000, 520]]) {
@@ -125,115 +144,166 @@ async function usrCheckLayout() {
                  */
                 const rect = id => {
                     const element = document.getElementById(id);
-                    const r = element.getBoundingClientRect();
-                    return { x: r.x, y: r.y, width: r.width, height: r.height, right: r.right,
-                        client: element.clientHeight, scroll: element.scrollHeight };
+                    return {
+                        ...element.getBoundingClientRect().toJSON(),
+                        client: element.clientHeight, scroll: element.scrollHeight
+                    };
                 };
                 return {
                     root: rect('UsrCartographyWorkspace'),
                     left: rect('UsrCartographyRegistry'),
-                    splitter: rect('UsrCartographySplitter'),
+                    columns: rect('UsrCartographySplitter'),
+                    right: rect('UsrCartographyRight'),
+                    top: rect('UsrCartographyTopContent'),
                     map: rect('UsrCartographyMapHost'),
+                    rows: rect('UsrCartographyHorizontalSplitter'),
+                    bottom: rect('UsrCartographyBottomContent'),
                     pageHeight: document.documentElement.scrollHeight,
                     pageWidth: document.documentElement.scrollWidth
                 };
             });
-            const { root: area, left, splitter: handle, map: right } = dimensions;
-            assert.ok(handle.width > 0 && Math.abs(left.width - right.width) <= 1);
-            assert.ok(Math.abs(left.right - handle.x) <= 1 && Math.abs(handle.right - right.x) <= 1);
-            assert.ok(Math.abs(left.x - area.x) <= 1 && Math.abs(right.right - area.right) <= 1);
-            for (const panel of [left, handle, right]) {
+            const { root: area, left, columns, right: stack, top, rows, bottom: lower, map: host } = dimensions;
+            assert.equal(columns.width, 8);
+            assert.equal(rows.height, 8);
+            assert.ok(Math.abs(left.width - stack.width) <= 1 && Math.abs(top.height - lower.height) <= 1);
+            assert.ok(Math.abs(left.right - columns.x) <= 1 && Math.abs(columns.right - stack.x) <= 1);
+            assert.ok(Math.abs(top.bottom - rows.y) <= 1 && Math.abs(rows.bottom - lower.y) <= 1);
+            assert.ok(Math.abs(left.x - area.x) <= 1 && Math.abs(stack.right - area.right) <= 1);
+            assert.ok(Math.abs(top.y - area.y) <= 1 && Math.abs(lower.bottom - area.bottom) <= 1);
+            for (const panel of [left, columns, stack]) {
                 assert.ok(Math.abs(panel.y - area.y) <= 1 && Math.abs(panel.height - area.height) <= 1);
             }
+            for (const panel of [top, rows, lower]) {
+                assert.ok(Math.abs(panel.x - stack.x) <= 1 && Math.abs(panel.width - stack.width) <= 1);
+            }
+            for (const edge of ['top', 'bottom', 'left', 'right']) {
+                assert.ok(Math.abs(host[edge] - top[edge]) <= 1, edge);
+            }
             assert.ok(dimensions.pageHeight <= height && dimensions.pageWidth <= width);
-            assert.ok(left.scroll > left.client);
-            results.push({ width, height, workspaceHeight: area.height, equalColumns: true, fullHeightMap: true, pageOverflow: false });
+            assert.ok(left.scroll > left.client && lower.scroll > lower.client);
+            results.push({ width, height, workspaceHeight: area.height, equalColumns: true, equalRows: true, pageOverflow: false });
         }
         await registry.hover();
         await page.mouse.wheel(0, 600);
         await page.waitForFunction(() => document.getElementById('UsrCartographyRegistry').scrollTop > 0);
+        const leftScroll = await registry.evaluate(node => node.scrollTop);
+        assert.equal(await bottom.evaluate(node => node.scrollTop), 0);
+        await bottom.hover();
+        await page.mouse.wheel(0, 600);
+        await page.waitForFunction(() => document.getElementById('UsrCartographyBottomContent').scrollTop > 0);
+        assert.equal(await registry.evaluate(node => node.scrollTop), leftScroll);
         assert.equal(await map.evaluate(node => node.scrollTop), 0);
         assert.equal(await page.evaluate(() => window.scrollY), 0);
 
         /**
-         * Перетаскивает разделитель мышью к заданной доле полезной ширины.
-         * @param {number} share Доля ширины под реестр от 0 до 1.
-         * @returns {Promise<void>} Завершение перетаскивания.
+         * Ждёт пересчёта обеих панелей. На краю скрытая область должна занимать ровно ноль пикселей.
+         * @param {import('playwright').Locator} splitter Вертикальный или горизонтальный разделитель.
+         * @param {number} share Ожидаемая доля первой панели от 0 до 1.
+         * @param {number} [shift] Дополнительное смещение при управлении стрелками в пикселях.
+         * @returns {Promise<void>} Достижение ожидаемых размеров.
          */
-        async function usrDragSplitter(share) {
-            const area = await root.boundingBox();
-            const handle = await splitter.boundingBox();
-            const y = handle.y + handle.height / 2;
-            await page.mouse.move(handle.x + handle.width / 2, y);
-            await page.mouse.down();
-            await page.mouse.move(area.x + (area.width - handle.width) * share + handle.width / 2, y, { steps: 4 });
-            await page.mouse.up();
+        async function usrWaitForShare(splitter, share, shift = 0) {
+            const id = await splitter.getAttribute('id');
+            await page.waitForFunction(({ id, share, shift }) => {
+                const bar = document.getElementById(id);
+                const size = bar.getAttribute('aria-orientation') === 'vertical' ? 'offsetWidth' : 'offsetHeight';
+                const space = bar.parentElement[size] - bar[size];
+                const first = bar.previousElementSibling[size];
+                const second = bar.nextElementSibling[size];
+                const target = space * share + shift;
+                const root = document.getElementById('UsrCartographyWorkspace');
+                return root.getBoundingClientRect().bottom === window.innerHeight - 12 && bar[size] > 0 &&
+                    Math.abs(first - target) <= 1 && Math.abs(second - (space - target)) <= 1 &&
+                    (share !== 0 || first === 0) && (share !== 1 || second === 0);
+            }, { id, share, shift });
         }
 
         /**
-         * Ждёт пересчёта обеих панелей с учётом округления координат указателя.
-         * @param {number} share Ожидаемая доля реестра в ширине двух панелей от 0 до 1.
-         * @returns {Promise<void>} Достижение ожидаемых размеров.
+         * Перетаскивает разделитель мышью с последующей проверкой размеров.
+         * @param {import('playwright').Locator} splitter Вертикальный или горизонтальный разделитель.
+         * @param {number} share Доля первой панели по соответствующей оси от 0 до 1.
+         * @returns {Promise<void>} Завершение перетаскивания и пересчёта.
          */
-        async function usrWaitForShare(share) {
-            await page.waitForFunction(share => {
-                const area = document.getElementById('UsrCartographyWorkspace');
-                const [left, handle, right] = area.children;
-                const space = area.clientWidth - handle.offsetWidth;
-                return Math.abs(left.offsetWidth - space * share) <= 2 &&
-                    Math.abs(right.offsetWidth - space * (1 - share)) <= 2 &&
-                    area.getBoundingClientRect().bottom === window.innerHeight - 12;
-            }, share);
+        async function usrDragSplitter(splitter, share) {
+            const columns = splitter === vertical;
+            const area = await (columns ? root : right).boundingBox();
+            const handle = await splitter.boundingBox();
+            const x = handle.x + handle.width / 2;
+            const y = handle.y + handle.height / 2;
+            await page.mouse.move(x, y);
+            await page.mouse.down();
+            await page.mouse.move(
+                columns ? area.x + (area.width - handle.width) * share + handle.width / 2 : x,
+                columns ? y : area.y + (area.height - handle.height) * share + handle.height / 2,
+                { steps: 4 }
+            );
+            await page.mouse.up();
+            await usrWaitForShare(splitter, share);
         }
-        const space = (await root.boundingBox()).width - (await splitter.boundingBox()).width;
-        await usrDragSplitter(0.05);
-        await usrWaitForShare(280 / space);
-        await usrDragSplitter(0.95);
-        await usrWaitForShare(1 - 280 / space);
-        await usrDragSplitter(0.6);
-        await usrWaitForShare(0.6);
-        await page.setViewportSize({ width: 1366, height: 768 });
-        await usrWaitForShare(0.6);
+
+        await usrDragSplitter(vertical, 0.6);
+        await usrDragSplitter(horizontal, 0.4);
+        await usrDragSplitter(horizontal, 1);
+        await bottom.waitFor({ state: 'hidden' });
+        await horizontal.click();
+        await usrWaitForShare(horizontal, 0.4);
+        await usrDragSplitter(horizontal, 0);
+        await map.waitFor({ state: 'hidden' });
+        await usrWaitForShare(vertical, 0.6);
+        await usrDragSplitter(horizontal, 0.4);
+        await usrDragSplitter(vertical, 1);
+        await horizontal.waitFor({ state: 'hidden' });
+        await usrDragSplitter(vertical, 0);
+        await registry.waitFor({ state: 'hidden' });
+        await usrWaitForShare(horizontal, 0.4);
         await page.evaluate(() => {
             window.modelValues.IsCardVisible = true;
             window.model.onSectionModeChanged();
         });
         await map.waitFor({ state: 'hidden' });
-        await page.locator('#UsrCartographySplitter').waitFor({ state: 'hidden' });
+        await vertical.waitFor({ state: 'hidden' });
+        await horizontal.waitFor({ state: 'hidden' });
         assert.ok(await registry.isVisible());
         await page.evaluate(() => {
             window.modelValues.IsCardVisible = false;
             window.model.onSectionModeChanged();
         });
-        await usrWaitForShare(0.6);
-        await splitter.dblclick();
-        await usrWaitForShare(0.5);
-        await splitter.press('ArrowRight');
-        await page.waitForFunction(() => document.getElementById('UsrCartographyRegistry').offsetWidth >
-            document.getElementById('UsrCartographyMapHost').offsetWidth);
-        await splitter.press('ArrowLeft');
-        await usrWaitForShare(0.5);
-        const minimum = 280 / ((await root.boundingBox()).width - (await splitter.boundingBox()).width);
-        await splitter.press('Home');
-        await usrWaitForShare(minimum);
-        await page.setViewportSize({ width: 720, height: 520 });
-        await usrWaitForShare(0.3);
-        await page.setViewportSize({ width: 1366, height: 768 });
-        await usrWaitForShare(minimum);
-        await page.setViewportSize({ width: 720, height: 520 });
-        await usrWaitForShare(0.3);
-        await splitter.press('End');
-        await usrWaitForShare(0.7);
-        await splitter.press('Enter');
-        await usrWaitForShare(0.5);
-        assert.equal(await splitter.getAttribute('aria-valuetext'), '50%');
+        await usrWaitForShare(vertical, 0);
+        await usrWaitForShare(horizontal, 0.4);
+        await usrDragSplitter(vertical, 0.6);
+        for (const [width, height] of [[1366, 768], [720, 520]]) {
+            await page.setViewportSize({ width, height });
+            await usrWaitForShare(vertical, 0.6);
+            await usrWaitForShare(horizontal, 0.4);
+        }
+        await vertical.press('Home');
+        await usrWaitForShare(vertical, 0);
+        await vertical.click();
+        await usrWaitForShare(vertical, 0.6);
+        for (const [splitter, previous, next] of [
+            [vertical, 'ArrowLeft', 'ArrowRight'], [horizontal, 'ArrowUp', 'ArrowDown']
+        ]) {
+            await splitter.dblclick();
+            await usrWaitForShare(splitter, 0.5);
+            await splitter.press(next);
+            await usrWaitForShare(splitter, 0.5, 16);
+            await splitter.press(previous);
+            await usrWaitForShare(splitter, 0.5);
+            await splitter.press('Home');
+            await usrWaitForShare(splitter, 0);
+            await splitter.press('End');
+            await usrWaitForShare(splitter, 1);
+            await splitter.press('Enter');
+            await usrWaitForShare(splitter, 0.5);
+            assert.equal(await splitter.getAttribute('aria-valuetext'), '50%');
+        }
         await page.evaluate(() => { window.model.destroy(); });
         assert.equal(await page.locator('.usr-cartography-host').count(), 0);
         assert.equal(await page.evaluate(() => Object.keys(window.modelEvents).length), 0);
         assert.deepEqual(errors, []);
         const report = {
             syntax: 'passed', syntheticLayout: results, independentScroll: 'passed', modeSwitch: 'passed',
-            splitter: 'passed', keyboard: 'passed', resize: 'passed', cleanup: 'passed',
+            splitters: 'passed', collapseAndRestore: 'passed', keyboard: 'passed', resize: 'passed', cleanup: 'passed',
             limitations: 'Synthetic DOM with a map test double. Does not cover the BPMSoft runtime, inherited schema, actual filters or data loading.'
         };
         fs.writeFileSync('work/three-pane-check-results.json', JSON.stringify(report, null, 2));

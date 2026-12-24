@@ -11,13 +11,12 @@
     overflow: hidden !important;
 }
 
-.usr-cartography-workspace {
-    --usr-splitter-width: 16px;
+.usr-cartography-workspace,
+.usr-cartography-workspace > .usr-cartography-right {
+    --usr-first-share: 1fr;
+    --usr-second-share: 1fr;
     display: grid;
-    grid-template-columns: minmax(0, var(--usr-registry-share, 1fr)) var(--usr-splitter-width) minmax(0, 1fr);
-    grid-template-rows: minmax(0, 1fr);
     box-sizing: border-box;
-    width: 100%;
     min-width: 0;
     min-height: 0;
     margin: 0;
@@ -25,72 +24,146 @@
     overflow: hidden;
 }
 
+.usr-cartography-workspace {
+    --usr-splitter-size: 8px;
+    width: 100%;
+    grid-template-columns: minmax(0, var(--usr-first-share)) var(--usr-splitter-size) minmax(0, var(--usr-second-share));
+    grid-template-rows: minmax(0, 1fr);
+}
+
+.usr-cartography-workspace > .usr-cartography-right {
+    grid-column: 3;
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: minmax(0, var(--usr-first-share)) var(--usr-splitter-size) minmax(0, var(--usr-second-share));
+}
+
 .usr-cartography-workspace > .usr-cartography-registry,
-.usr-cartography-workspace > .usr-cartography-splitter,
-.usr-cartography-workspace > .usr-cartography-map {
+.usr-cartography-right > .usr-cartography-top,
+.usr-cartography-right > .usr-cartography-bottom {
     box-sizing: border-box;
     min-width: 0;
     min-height: 0;
     margin: 0;
     float: none;
+    overflow: auto;
+    overscroll-behavior: contain;
 }
 
 .usr-cartography-workspace > .usr-cartography-registry {
-    overflow: auto;
-    overscroll-behavior: contain;
-    padding: 0 8px 8px 0;
+    grid-column: 1;
+    padding: 0 4px 8px 0;
 }
 
-.usr-cartography-workspace > .usr-cartography-splitter {
-    position: relative;
-    grid-column: 2;
-    cursor: col-resize;
-    touch-action: none;
-    user-select: none;
-    color: #8195aa;
+.usr-cartography-right > .usr-cartography-top {
+    grid-row: 1;
     padding: 0;
 }
 
-.usr-cartography-workspace > .usr-cartography-splitter::before,
-.usr-cartography-workspace > .usr-cartography-splitter::after {
+.usr-cartography-right > .usr-cartography-bottom {
+    grid-row: 3;
+    padding: 16px;
+    border: 1px solid #d5dde5;
+    border-radius: 4px;
+}
+
+/* Полоса остаётся в сетке, даже когда одна из соседних панелей свёрнута. */
+.usr-cartography-workspace .usr-cartography-splitter {
+    position: relative;
+    min-width: 0;
+    min-height: 0;
+    margin: 0;
+    padding: 0;
+    touch-action: none;
+    user-select: none;
+    color: #8296aa;
+}
+
+.usr-cartography-workspace > .usr-cartography-splitter--vertical {
+    grid-column: 2;
+    cursor: col-resize;
+}
+
+.usr-cartography-right > .usr-cartography-splitter--horizontal {
+    grid-row: 2;
+    cursor: row-resize;
+}
+
+.usr-cartography-workspace .usr-cartography-splitter::before,
+.usr-cartography-workspace .usr-cartography-splitter::after {
     content: "";
     position: absolute;
     left: 50%;
-    transform: translateX(-50%);
+    top: 50%;
+    transform: translate(-50%, -50%);
     pointer-events: none;
-}
-
-.usr-cartography-workspace > .usr-cartography-splitter::before {
-    top: 0;
-    bottom: 0;
-    width: 1px;
     background: #d5dde5;
 }
 
-.usr-cartography-workspace > .usr-cartography-splitter::after {
-    top: 50%;
-    margin-top: -20px;
-    width: 4px;
-    height: 40px;
+.usr-cartography-splitter--vertical::before {
+    width: 1px;
+    height: 100%;
+}
+
+.usr-cartography-splitter--horizontal::before {
+    width: 100%;
+    height: 1px;
+}
+
+.usr-cartography-workspace .usr-cartography-splitter::after {
     border-radius: 2px;
     background: currentColor;
 }
 
-.usr-cartography-workspace > .usr-cartography-splitter:hover,
-.usr-cartography-workspace > .usr-cartography-splitter:focus-visible,
-.usr-cartography-workspace > .usr-cartography-splitter--active {
+.usr-cartography-splitter--vertical::after {
+    width: 3px;
+    height: 28px;
+}
+
+.usr-cartography-splitter--horizontal::after {
+    width: 28px;
+    height: 3px;
+}
+
+.usr-cartography-workspace .usr-cartography-splitter:hover,
+.usr-cartography-workspace .usr-cartography-splitter:focus-visible,
+.usr-cartography-workspace .usr-cartography-splitter--active {
     color: #2361ad;
     background: #edf4fc;
 }
 
-.usr-cartography-workspace > .usr-cartography-splitter:focus-visible {
+.usr-cartography-workspace .usr-cartography-splitter:focus-visible {
     outline: 2px solid #2361ad;
     outline-offset: -2px;
 }
 
+/* В свёрнутом положении стрелка показывает направление раскрытия. */
+.usr-cartography-first-hidden > .usr-cartography-splitter::after,
+.usr-cartography-second-hidden > .usr-cartography-splitter::after {
+    box-sizing: border-box;
+    width: 7px;
+    height: 7px;
+    border: solid currentColor;
+    border-width: 2px 2px 0 0;
+    border-radius: 0;
+    background: transparent;
+    transform: translate(-50%, -50%) rotate(var(--usr-arrow-angle)) translate(-1.25px, 1.25px);
+}
+
+.usr-cartography-first-hidden > .usr-cartography-splitter--vertical { --usr-arrow-angle: 45deg; }
+.usr-cartography-second-hidden > .usr-cartography-splitter--vertical { --usr-arrow-angle: 225deg; }
+.usr-cartography-first-hidden > .usr-cartography-splitter--horizontal { --usr-arrow-angle: 135deg; }
+.usr-cartography-second-hidden > .usr-cartography-splitter--horizontal { --usr-arrow-angle: -45deg; }
+
+.usr-cartography-first-hidden:not(.usr-cartography-workspace--suspended) > .usr-cartography-registry,
+.usr-cartography-workspace.usr-cartography-second-hidden > .usr-cartography-right,
+.usr-cartography-right.usr-cartography-first-hidden > .usr-cartography-top,
+.usr-cartography-right.usr-cartography-second-hidden > .usr-cartography-bottom {
+    display: none;
+}
+
 @media (pointer: coarse) {
     .usr-cartography-workspace {
-        --usr-splitter-width: 24px;
+        --usr-splitter-size: 16px;
     }
 }
 
@@ -124,13 +197,13 @@
     padding: 0;
 }
 
-.usr-cartography-workspace--suspended > .usr-cartography-map,
+.usr-cartography-workspace--suspended > .usr-cartography-right,
 .usr-cartography-workspace--suspended > .usr-cartography-splitter {
     display: none;
 }
 
-.usr-cartography-workspace > .usr-cartography-map {
-    grid-column: 3;
+.usr-cartography-top > .usr-cartography-map {
+    box-sizing: border-box;
     position: relative;
     isolation: isolate;
     width: 100%;

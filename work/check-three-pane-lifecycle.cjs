@@ -7,11 +7,15 @@ const directory = path.resolve('outputs/CartographyService-three-panes');
 const files = fs.readdirSync(directory).filter(name => name.endsWith('.js'));
 files.forEach(file => new vm.Script(fs.readFileSync(path.join(directory, file), 'utf8'), { filename: file }));
 
+/**
+ * Имитирует управление классами DOM-узла.
+ * @returns {object} Методы добавления, удаления, переключения и проверки классов.
+ */
 function classList() {
     const values = new Set();
     return {
         add: name => values.add(name),
-        remove: name => values.delete(name),
+        remove: (...names) => names.forEach(name => values.delete(name)),
         toggle: (name, force) => force ? values.add(name) : values.delete(name),
         contains: name => values.has(name)
     };
@@ -21,61 +25,89 @@ const host = { parentElement: body, classList: classList() };
 let top = 110;
 let hasWorkspace = true;
 let mapHost = { id: 'UsrCartographyMapHost' };
-const splitter = Object.assign(new EventTarget(), {
-    classList: classList(),
-    offsetWidth: 16,
-    /** Имитирует фокус клавиатуры на разделителе. */
-    focus() {},
-    /**
-     * Запоминает атрибут разделителя для проверки доступности.
-     * @param {string} name Имя атрибута.
-     * @param {string|number} value Устанавливаемое значение.
-     */
-    setAttribute(name, value) { this[name] = String(value); },
-    /**
-     * Запоминает захваченный указатель.
-     * @param {number} id Идентификатор указателя.
-     */
-    setPointerCapture(id) { this.captured = id; },
-    /**
-     * Проверяет принадлежность указателя разделителю.
-     * @param {number} id Идентификатор указателя.
-     * @returns {boolean} Признак активного захвата.
-     */
-    hasPointerCapture(id) { return this.captured === id; },
-    /**
-     * Завершает захват активного указателя.
-     * @param {number} id Идентификатор указателя.
-     */
-    releasePointerCapture(id) { assert.equal(this.captured, id); delete this.captured; }
-});
-const root = {
-    parentElement: host,
-    classList: classList(),
-    style: {
+/**
+ * Создаёт сетку для имитации колонок или строк.
+ * @returns {object} Классы и изменяемые свойства CSS контейнера.
+ */
+function usrGrid() {
+    return {
+        classList: classList(),
+        style: {
+            /**
+             * Сохраняет значение свойства CSS.
+             * @param {string} name Имя свойства.
+             * @param {string} value Новое значение.
+             */
+            setProperty(name, value) { this[name] = value; },
+            /**
+             * Удаляет свойство CSS при отключении раскладки.
+             * @param {string} name Имя свойства.
+             */
+            removeProperty(name) { delete this[name]; }
+        }
+    };
+}
+
+/**
+ * Создаёт независимую полосу с поддержкой захвата указателя.
+ * @param {object} parent Сетка, размеры которой меняет разделитель.
+ * @returns {EventTarget} Узел разделителя с имитацией атрибутов и событий.
+ */
+function usrSplitter(parent) {
+    return Object.assign(new EventTarget(), {
+        parentElement: parent,
+        classList: classList(),
+        offsetWidth: 8,
+        offsetHeight: 8,
+        /** Имитирует фокус клавиатуры на разделителе. */
+        focus() {},
         /**
-         * Сохраняет значение свойства CSS.
-         * @param {string} name Имя свойства.
-         * @param {string} value Новое значение.
+         * Запоминает атрибут разделителя для проверки доступности.
+         * @param {string} name Имя атрибута.
+         * @param {string|number} value Устанавливаемое значение.
          */
-        setProperty(name, value) { this[name] = value; },
-        removeProperty(name) { delete this[name]; }
-    },
+        setAttribute(name, value) { this[name] = String(value); },
+        /**
+         * Запоминает захваченный указатель.
+         * @param {number} id Идентификатор указателя.
+         */
+        setPointerCapture(id) { this.captured = id; },
+        /**
+         * Проверяет принадлежность указателя разделителю.
+         * @param {number} id Идентификатор указателя.
+         * @returns {boolean} Признак активного захвата.
+         */
+        hasPointerCapture(id) { return this.captured === id; },
+        /**
+         * Завершает захват активного указателя.
+         * @param {number} id Идентификатор указателя.
+         */
+        releasePointerCapture(id) { assert.equal(this.captured, id); delete this.captured; }
+    });
+}
+const root = {
+    ...usrGrid(),
+    parentElement: host,
+    clientWidth: 1008,
     /**
      * Имитирует размеры рабочей области.
      * @returns {object} Верхняя граница и ширина в пикселях.
      */
-    getBoundingClientRect: () => ({ top, width: 1016 }),
+    getBoundingClientRect: () => ({ top, width: 1008 }),
     /**
      * Находит дочерний элемент рабочей области.
      * @param {string} selector Селектор карты или разделителя.
      * @returns {object|null} Имитация узла, если он присутствует.
      */
     querySelector: selector => ({
-        '.usr-cartography-splitter': splitter,
+        '.usr-cartography-splitter--vertical': splitter,
+        '.usr-cartography-splitter--horizontal': horizontal,
         '.usr-cartography-map': mapHost
     })[selector] || null
 };
+const right = { ...usrGrid(), clientHeight: 408 };
+const splitter = usrSplitter(root);
+const horizontal = usrSplitter(right);
 let activeMap = null;
 class UsrCartographyMap {
     /**
@@ -141,14 +173,15 @@ const context = {
      */
     define(name, dependencies, factory) {
         const expected = {
-            UsrCartographyLayout: ['UsrCartographyMap'],
+            UsrCartographyPaneSplitter: [],
+            UsrCartographyLayout: ['UsrCartographyMap', 'UsrCartographyPaneSplitter'],
             CartographyService: ['UsrCartographyLayout', 'css!UsrCartographyThreePaneStyles']
         };
         assert.deepEqual(Array.from(dependencies), expected[name]);
         modules[name] = factory(...dependencies.map(id => modules[id]));
     }
 };
-for (const name of ['UsrCartographyLayout', 'CartographyService']) {
+for (const name of ['UsrCartographyPaneSplitter', 'UsrCartographyLayout', 'CartographyService']) {
     vm.runInNewContext(fs.readFileSync(path.join(directory, name + '.js'), 'utf8'), context);
 }
 const definition = modules.CartographyService;
@@ -156,7 +189,11 @@ const parents = {
     UsrCartographyWorkspace: 'SectionContainer',
     UsrCartographyRegistry: 'UsrCartographyWorkspace',
     UsrCartographySplitter: 'UsrCartographyWorkspace',
-    UsrCartographyMapHost: 'UsrCartographyWorkspace',
+    UsrCartographyRight: 'UsrCartographyWorkspace',
+    UsrCartographyTopContent: 'UsrCartographyRight',
+    UsrCartographyHorizontalSplitter: 'UsrCartographyRight',
+    UsrCartographyBottomContent: 'UsrCartographyRight',
+    UsrCartographyMapHost: 'UsrCartographyTopContent',
     QuickFilterViewContainer: 'UsrCartographyRegistry',
     DataViewsContainer: 'UsrCartographyRegistry'
 };
@@ -170,7 +207,10 @@ for (const [name, parent] of Object.entries(parents)) {
 const mapValues = definition.diff.find(item => item.name === 'UsrCartographyMapHost').values;
 assert.equal(mapValues.id, mapHost.id);
 assert.ok(mapValues.wrapClass.includes('usr-cartography-map'));
-assert.ok(definition.diff.find(item => item.name === 'UsrCartographySplitter').values.wrapClass.includes('usr-cartography-splitter'));
+for (const [name, axis] of [['UsrCartographySplitter', 'vertical'], ['UsrCartographyHorizontalSplitter', 'horizontal']]) {
+    const classes = definition.diff.find(item => item.name === name).values.wrapClass;
+    assert.ok(classes.includes('usr-cartography-splitter') && classes.includes('usr-cartography-splitter--' + axis));
+}
 assert.equal(definition.diff.find(item => item.name === 'DataGrid').values.controlConfig.scrollElId, 'UsrCartographyRegistry');
 
 const events = new Map();
@@ -190,11 +230,16 @@ function flush() {
 /**
  * Посылает разделителю событие основного указателя.
  * @param {string} type Тип события указателя.
- * @param {number} x Положение указателя по горизонтали в пикселях.
+ * @param {number} coordinate Положение указателя по рабочей оси в пикселях.
+ * @param {EventTarget} [bar] Полоса, которой адресовано событие.
  * @param {number} [id] Идентификатор указателя.
  */
-function usrPointer(type, x, id = 1) {
-    splitter.dispatchEvent(Object.assign(new Event(type), { pointerId: id, clientX: x, button: 0, isPrimary: true }));
+function usrPointer(type, coordinate, bar = splitter, id = 1) {
+    bar.dispatchEvent(Object.assign(new Event(type), {
+        pointerId: id, button: 0, isPrimary: true,
+        clientX: bar === splitter ? coordinate : 0,
+        clientY: bar === horizontal ? coordinate : 0
+    }));
 }
 model.onRender();
 assert.equal(root.style.height, '646px');
@@ -212,11 +257,33 @@ const beforeDrag = firstMap.refreshes;
 usrPointer('pointerdown', 500);
 usrPointer('pointermove', 530);
 usrPointer('pointermove', 600);
-usrPointer('pointerup', 600, 2);
+usrPointer('pointerup', 600, splitter, 2);
 assert.equal(splitter.captured, 1);
 assert.equal(frames.size, 1);
 flush();
 assert.equal(firstMap.refreshes, beforeDrag + 1);
+assert.equal(splitter['aria-valuenow'], '60');
+assert.equal(horizontal['aria-valuenow'], '50');
+usrPointer('pointerup', 600);
+// При повторном сдвиге на 16/960 долей реестр должен свернуться без остатка.
+root.clientWidth = 968;
+splitter.dispatchEvent(Object.assign(new Event('keydown'), { key: 'Enter' }));
+for (let step = 0; step < 30; step++) {
+    splitter.dispatchEvent(Object.assign(new Event('keydown'), { key: 'ArrowLeft' }));
+}
+flush();
+assert.ok(root.classList.contains('usr-cartography-first-hidden'));
+for (let step = 0; step < 36; step++) {
+    splitter.dispatchEvent(Object.assign(new Event('keydown'), { key: 'ArrowRight' }));
+}
+flush();
+assert.equal(splitter['aria-valuenow'], '60');
+assert.ok(!root.classList.contains('usr-cartography-first-hidden'));
+root.clientWidth = 1008;
+usrPointer('pointerdown', 200, horizontal);
+usrPointer('pointermove', 100, horizontal);
+flush();
+assert.equal(horizontal['aria-valuenow'], '25');
 assert.equal(splitter['aria-valuenow'], '60');
 cardVisible = true;
 events.get('change:IsCardVisible').forEach(callback => callback());
@@ -224,7 +291,8 @@ flush();
 assert.ok(root.classList.contains('usr-cartography-workspace--suspended'));
 assert.equal(root.style.height, undefined);
 assert.equal(splitter.captured, undefined);
-usrPointer('pointermove', 400);
+assert.equal(horizontal.captured, undefined);
+usrPointer('pointermove', 400, horizontal);
 assert.equal(frames.size, 0);
 const beforeReturn = firstMap.refreshes;
 listeners.get('resize').forEach(callback => callback());
@@ -237,6 +305,7 @@ assert.equal(root.style.height, '398px');
 assert.equal(activeMap, firstMap);
 assert.ok(firstMap.refreshes > beforeReturn);
 assert.equal(splitter['aria-valuenow'], '60');
+assert.equal(horizontal['aria-valuenow'], '25');
 usrPointer('pointerdown', 600);
 listeners.get('blur').forEach(callback => callback(new Event('blur')));
 assert.equal(splitter.captured, undefined);
@@ -247,7 +316,10 @@ usrPointer('pointerdown', 600);
 model.onRender();
 assert.equal(splitter.captured, undefined);
 assert.equal(splitter['aria-valuenow'], '60');
-assert.equal(getEventListeners(splitter, 'pointermove').length, 1);
+assert.equal(horizontal['aria-valuenow'], '25');
+for (const bar of [splitter, horizontal]) {
+    assert.equal(getEventListeners(bar, 'pointermove').length, 1);
+}
 assert.equal(listeners.get('blur').size, 1);
 assert.ok(activeMap);
 assert.notEqual(activeMap, firstMap);
@@ -268,7 +340,9 @@ model.onRender();
 assert.equal(listeners.get('resize').size, 0);
 assert.equal(events.get('change:IsCardVisible').size, 0);
 assert.equal(activeObservers, 0);
-assert.equal(getEventListeners(splitter, 'pointerdown').length, 0);
+for (const bar of [splitter, horizontal]) {
+    assert.equal(getEventListeners(bar, 'pointerdown').length, 0);
+}
 hasWorkspace = true;
 fakeWindow.ResizeObserver = undefined;
 mapHost = { id: 'UsrCartographyMapHost' };
@@ -278,13 +352,24 @@ usrPointer('pointerdown', 600);
 usrPointer('pointermove', 450);
 flush();
 assert.equal(splitter['aria-valuenow'], '45');
+usrPointer('pointerup', 450);
+usrPointer('pointerdown', 100, horizontal);
+usrPointer('pointermove', 395, horizontal);
+flush();
+assert.equal(horizontal['aria-valuenow'], '100');
+assert.ok(right.classList.contains('usr-cartography-second-hidden'));
 model.onSectionModeChanged();
 assert.equal(frames.size, 1);
 model.destroy();
-assert.equal(splitter.captured, undefined);
-assert.equal(root.style['--usr-registry-share'], undefined);
-for (const name of ['pointerdown', 'pointermove', 'pointerup', 'pointercancel', 'lostpointercapture', 'keydown', 'dblclick']) {
-    assert.equal(getEventListeners(splitter, name).length, 0, name);
+for (const bar of [splitter, horizontal]) {
+    assert.equal(bar.captured, undefined);
+    const grid = bar.parentElement;
+    assert.equal(grid.style['--usr-first-share'], undefined);
+    assert.equal(grid.style['--usr-second-share'], undefined);
+    assert.ok(!grid.classList.contains('usr-cartography-second-hidden'));
+    for (const name of ['pointerdown', 'pointermove', 'pointerup', 'pointercancel', 'lostpointercapture', 'keydown', 'dblclick']) {
+        assert.equal(getEventListeners(bar, name).length, 0, name);
+    }
 }
 assert.equal(listeners.get('blur').size, 0);
 assert.equal(activeMap, null);

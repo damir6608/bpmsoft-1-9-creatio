@@ -6,7 +6,7 @@
       "height": 768,
       "workspaceHeight": 676,
       "equalColumns": true,
-      "fullHeightMap": true,
+      "equalRows": true,
       "pageOverflow": false
     },
     {
@@ -14,7 +14,7 @@
       "height": 1080,
       "workspaceHeight": 988,
       "equalColumns": true,
-      "fullHeightMap": true,
+      "equalRows": true,
       "pageOverflow": false
     },
     {
@@ -22,13 +22,14 @@
       "height": 520,
       "workspaceHeight": 428,
       "equalColumns": true,
-      "fullHeightMap": true,
+      "equalRows": true,
       "pageOverflow": false
     }
   ],
   "independentScroll": "passed",
   "modeSwitch": "passed",
-  "splitter": "passed",
+  "splitters": "passed",
+  "collapseAndRestore": "passed",
   "keyboard": "passed",
   "resize": "passed",
   "cleanup": "passed",
