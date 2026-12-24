@@ -24,8 +24,17 @@
       "equalColumns": true,
       "equalRows": true,
       "pageOverflow": false
+    },
+    {
+      "width": 640,
+      "height": 520,
+      "workspaceHeight": 428,
+      "equalColumns": true,
+      "equalRows": true,
+      "pageOverflow": false
     }
   ],
+  "filterPanelLayout": "passed",
   "independentScroll": "passed",
   "modeSwitch": "passed",
   "splitters": "passed",

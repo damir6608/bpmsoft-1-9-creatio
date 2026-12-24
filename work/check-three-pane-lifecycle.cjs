@@ -195,6 +195,7 @@ const parents = {
     UsrCartographyBottomContent: 'UsrCartographyRight',
     UsrCartographyMapHost: 'UsrCartographyTopContent',
     QuickFilterViewContainer: 'UsrCartographyRegistry',
+    LeftSectionContainer: 'UsrCartographyRegistry',
     DataViewsContainer: 'UsrCartographyRegistry'
 };
 for (const [name, parent] of Object.entries(parents)) {

@@ -167,6 +167,31 @@
     }
 }
 
+/* Панель и редактор занимают место над реестром даже при заданной
+ * платформой ширине. Видимость фильтров и групп остаётся за BPMSoft.
+ */
+.usr-cartography-registry #LeftSectionContainer,
+.usr-cartography-registry #LeftSectionContainer .left-inner-el,
+.usr-cartography-registry #ExtendedFiltersContainer #ExtendedFilterContainer {
+    box-sizing: border-box;
+    position: relative !important;
+    inset: auto !important;
+    float: none !important;
+    margin: 0 !important;
+    width: 100% !important;
+    min-width: 0 !important;
+    max-width: none !important;
+    height: auto !important;
+    min-height: 0 !important;
+    max-height: none !important;
+}
+
+/* Длинный список условий прокручивается отдельно, оставляя место записям. */
+.usr-cartography-host .usr-cartography-registry #LeftSectionContainer {
+    max-height: 50% !important;
+    overflow: auto !important;
+}
+
 /* Реестр растёт внутри левого скролл-контейнера, а не ограничивает его
  * ещё одним вертикальным scrollbar. Видимость представлений не меняем.
  * Селекторы учитывают варианты генерируемых ID классического интерфейса.

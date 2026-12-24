@@ -21,7 +21,19 @@ async function usrCheckLayout() {
         page.setDefaultTimeout(3000);
         const errors = [];
         page.on('pageerror', error => errors.push(error.message));
-        await page.setContent('<!doctype html><html><head><style>body{margin:0;font:14px Arial}header{height:80px}main{margin:0 16px}#DataGrid .row{height:30px;border-bottom:1px solid #ddd}</style></head><body><header>Оболочка приложения</header><main><div id="SectionContainer"></div></main></body></html>');
+        // Боковая панель занимает место в строке, а её содержимое привязано к окну.
+        await page.setContent(`<!doctype html><style>
+            body { margin: 0; font: 14px Arial; }
+            header { height: 80px; }
+            main { margin: 0 16px; }
+            #SectionContainer { display: flex; }
+            .left-section-container { flex-shrink: 0; min-width: 327px; }
+            .left-section-container .left-inner-el, #ExtendedFilterContainer {
+                position: fixed; top: 80px; left: 16px; width: 380px; height: calc(100vh - 92px);
+            }
+            .display-none { display: none; }
+            #DataGrid .row { height: 30px; border-bottom: 1px solid #ddd; }
+        </style><header>Оболочка приложения</header><main><div id="SectionContainer"></div></main>`);
         await page.addStyleTag({ content: styles });
         await page.evaluate(() => {
             window.BPMSoft = { ViewItemType: { CONTAINER: 7 } };
@@ -49,12 +61,26 @@ async function usrCheckLayout() {
         await page.evaluate(() => {
             const nodes = {
                 SectionContainer: { name: 'SectionContainer', values: {}, items: [] },
+                LeftSectionContainer: {
+                    name: 'LeftSectionContainer', values: { wrapClass: ['left-section-container', 'display-none'] }, items: []
+                },
+                FoldersContainer: {
+                    name: 'FoldersContainer', values: { wrapClass: ['folders-container-wrapClass', 'left-inner-el'] }, items: []
+                },
+                ExtendedFiltersContainer: {
+                    name: 'ExtendedFiltersContainer', items: [],
+                    values: {
+                        id: 'ExtendedFiltersContainer', wrapClass: ['extended-filters-container-wrapClass', 'left-inner-el'],
+                        controlConfig: { visible: { bindTo: 'IsExtendedFiltersVisible' } }
+                    }
+                },
                 QuickFilterViewContainer: { name: 'QuickFilterViewContainer', values: {}, items: [] },
                 DataViewsContainer: { name: 'DataViewsContainer', values: {}, items: [] },
                 GridDataViewContainer: { name: 'GridDataViewContainer', values: {}, items: [] },
                 DataGrid: { name: 'DataGrid', values: {}, items: [] }
             };
-            nodes.SectionContainer.items.push(nodes.QuickFilterViewContainer, nodes.DataViewsContainer);
+            nodes.SectionContainer.items.push(nodes.LeftSectionContainer, nodes.QuickFilterViewContainer, nodes.DataViewsContainer);
+            nodes.LeftSectionContainer.items.push(nodes.FoldersContainer, nodes.ExtendedFiltersContainer);
             nodes.DataViewsContainer.items.push(nodes.GridDataViewContainer);
             nodes.GridDataViewContainer.items.push(nodes.DataGrid);
             for (const operation of window.sectionDefinition.diff) {
@@ -84,7 +110,18 @@ async function usrCheckLayout() {
                 element.className = (node.values.wrapClass || []).join(' ');
                 element.dataset.itemMarker = node.name;
                 if (node.name === 'QuickFilterViewContainer') {
-                    element.innerHTML = '<div style="height:90px">Фильтры и пример панели расширенного фильтра</div>';
+                    element.innerHTML = '<div style="height:90px">Быстрые фильтры</div>';
+                }
+                if (node.name === 'LeftSectionContainer') {
+                    element.style.width = '380px';
+                }
+                if (node.name === 'ExtendedFiltersContainer') {
+                    element.dataset.visibleBinding = node.values.controlConfig.visible.bindTo;
+                    element.hidden = true;
+                }
+                if (node.name === 'FoldersContainer') {
+                    element.textContent = 'Группы';
+                    element.hidden = true;
                 }
                 if (node.name === 'DataGrid') {
                     element.innerHTML = Array.from({ length: 100 }, (_, index) => '<div class="row">Запись ' + index + '</div>').join('');
@@ -118,8 +155,32 @@ async function usrCheckLayout() {
             ['UsrCartographyRegistry', 'UsrCartographySplitter', 'UsrCartographyRight']);
         assert.deepEqual(await right.evaluate(node => Array.from(node.children, child => child.id)),
             ['UsrCartographyTopContent', 'UsrCartographyHorizontalSplitter', 'UsrCartographyBottomContent']);
+        const sidebar = page.locator('#LeftSectionContainer');
+        const extended = page.locator('#ExtendedFiltersContainer');
+        const folders = page.locator('#FoldersContainer');
+        const quick = page.locator('#QuickFilterViewContainer');
+        const firstRow = page.locator('#DataGrid .row').first();
         assert.deepEqual(await registry.evaluate(node => Array.from(node.children, child => child.id)),
-            ['QuickFilterViewContainer', 'DataViewsContainer']);
+            ['QuickFilterViewContainer', 'LeftSectionContainer', 'DataViewsContainer']);
+        assert.equal(await extended.getAttribute('data-visible-binding'), 'IsExtendedFiltersVisible');
+        assert.equal(await sidebar.locator('#ExtendedFiltersContainer').count(), 1);
+
+        /**
+         * Имитирует видимость унаследованных контейнеров и загрузку редактора условий.
+         * @param {'quick'|'extended'|'folders'} mode Режим фильтров или показ групп.
+         * @returns {Promise<void>} Завершение переключения режима в браузере.
+         */
+        async function usrShowFilters(mode) {
+            await page.evaluate(mode => {
+                const panel = document.getElementById('LeftSectionContainer');
+                const editor = document.getElementById('ExtendedFiltersContainer');
+                panel.classList.toggle('display-none', mode === 'quick');
+                editor.hidden = mode !== 'extended';
+                document.getElementById('FoldersContainer').hidden = mode !== 'folders';
+                editor.innerHTML = editor.hidden ? '' : '<div id="ExtendedFilterContainer">' +
+                    '<div class="conditions" style="height:100px">Условия</div><button>Применить</button></div>';
+            }, mode);
+        }
         assert.equal(await map.count(), 1);
         assert.equal(await page.getByRole('separator').count(), 2);
         assert.equal(await vertical.getAttribute('aria-orientation'), 'vertical');
@@ -130,7 +191,7 @@ async function usrCheckLayout() {
         }
         assert.equal(await page.evaluate(() => window.gridScrollTarget), 'UsrCartographyRegistry');
         const results = [];
-        for (const [width, height] of [[1366, 768], [1920, 1080], [1000, 520]]) {
+        for (const [width, height] of [[1366, 768], [1920, 1080], [1000, 520], [640, 520]]) {
             await page.setViewportSize({ width, height });
             await page.waitForFunction(expectedHeight => {
                 const bounds = document.getElementById('UsrCartographyWorkspace').getBoundingClientRect();
@@ -181,8 +242,42 @@ async function usrCheckLayout() {
             }
             assert.ok(dimensions.pageHeight <= height && dimensions.pageWidth <= width);
             assert.ok(left.scroll > left.client && lower.scroll > lower.client);
+            const initial = await firstRow.boundingBox();
+            for (const mode of ['extended', 'folders', 'extended', 'quick']) {
+                await usrShowFilters(mode);
+                assert.deepEqual(await root.boundingBox(), { x: area.x, y: area.y, width: area.width, height: area.height });
+                assert.deepEqual(await right.boundingBox(), { x: stack.x, y: stack.y, width: stack.width, height: stack.height });
+                assert.equal(await extended.isVisible(), mode === 'extended');
+                assert.equal(await folders.isVisible(), mode === 'folders');
+                const row = await firstRow.boundingBox();
+                if (mode === 'quick') {
+                    assert.equal(await sidebar.isVisible(), false);
+                    assert.deepEqual(row, initial);
+                    continue;
+                }
+                const filter = await (mode === 'extended' ? extended : folders).boundingBox();
+                const bar = await quick.boundingBox();
+                assert.ok(filter.y >= bar.y + bar.height && filter.y + filter.height <= row.y);
+                assert.ok(filter.x >= left.x && filter.x + filter.width <= left.right);
+                if (mode === 'extended') {
+                    assert.deepEqual(await extended.locator('#ExtendedFilterContainer').boundingBox(), filter);
+                }
+                assert.ok(row.y + row.height <= left.bottom);
+            }
             results.push({ width, height, workspaceHeight: area.height, equalColumns: true, equalRows: true, pageOverflow: false });
         }
+        // При большом числе условий кнопка доступна прокруткой панели, а первая запись остаётся видна.
+        await usrShowFilters('extended');
+        await extended.locator('.conditions').evaluate(node => { node.style.height = '1200px'; });
+        const first = await firstRow.boundingBox();
+        const panel = await sidebar.boundingBox();
+        const left = await registry.boundingBox();
+        assert.ok(panel.width <= left.width && panel.y + panel.height <= first.y);
+        assert.ok(first.y + first.height <= left.y + left.height);
+        await extended.getByRole('button', { name: 'Применить' }).click();
+        assert.ok(await sidebar.evaluate(node => node.scrollTop > 0));
+        assert.equal(await registry.evaluate(node => node.scrollTop), 0);
+        await usrShowFilters('quick');
         await registry.hover();
         await page.mouse.wheel(0, 600);
         await page.waitForFunction(() => document.getElementById('UsrCartographyRegistry').scrollTop > 0);
@@ -302,7 +397,7 @@ async function usrCheckLayout() {
         assert.equal(await page.evaluate(() => Object.keys(window.modelEvents).length), 0);
         assert.deepEqual(errors, []);
         const report = {
-            syntax: 'passed', syntheticLayout: results, independentScroll: 'passed', modeSwitch: 'passed',
+            syntax: 'passed', syntheticLayout: results, filterPanelLayout: 'passed', independentScroll: 'passed', modeSwitch: 'passed',
             splitters: 'passed', collapseAndRestore: 'passed', keyboard: 'passed', resize: 'passed', cleanup: 'passed',
             limitations: 'Synthetic DOM with a map test double. Does not cover the BPMSoft runtime, inherited schema, actual filters or data loading.'
         };

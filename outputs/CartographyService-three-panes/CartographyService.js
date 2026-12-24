@@ -147,8 +147,7 @@ define("CartographyService", ["UsrCartographyLayout", "css!UsrCartographyThreePa
                     "items": []
                 }
             },
-            // ПРОВЕРИТЬ обе операции move по наследуемому diff вашей системы.
-            // Переносится существующий модуль фильтрации, новый не создаётся.
+            // Сохраняем штатные модули и их привязки видимости.
             {
                 "operation": "move",
                 "name": "QuickFilterViewContainer",
@@ -156,13 +155,21 @@ define("CartographyService", ["UsrCartographyLayout", "css!UsrCartographyThreePa
                 "propertyName": "items",
                 "index": 0
             },
-            // Переносим представления целиком, сохраняя их внутреннюю структуру.
+            // Переносим всю панель с ExtendedFiltersContainer и группами,
+            // чтобы при открытии она не занимала место рядом с рабочей областью.
+            {
+                "operation": "move",
+                "name": "LeftSectionContainer",
+                "parentName": "UsrCartographyRegistry",
+                "propertyName": "items",
+                "index": 1
+            },
             {
                 "operation": "move",
                 "name": "DataViewsContainer",
                 "parentName": "UsrCartographyRegistry",
                 "propertyName": "items",
-                "index": 1
+                "index": 2
             },
             {
                 "operation": "merge",
