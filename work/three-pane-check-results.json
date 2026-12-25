@@ -35,6 +35,9 @@
     }
   ],
   "filterPanelLayout": "passed",
+  "gridUtilsOverlap": "passed",
+  "sectionIsolation": "passed",
+  "diagnostics": "passed",
   "independentScroll": "passed",
   "modeSwitch": "passed",
   "splitters": "passed",

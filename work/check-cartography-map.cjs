@@ -10,7 +10,7 @@ const tile = '<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256">'
     '<rect width="256" height="256" fill="#e6eee9" stroke="#d2dfd8"/></svg>';
 
 /**
- * Проверяет запуск карты, изменение размеров и скрытие панелей, отказы сервисов и очистку после рендера.
+ * Проверяет запуск карты, смену фильтров, изменение размеров и скрытие панелей, отказы сервисов и очистку после рендера.
  * @returns {Promise<void>} Завершение проверок в Edge.
  */
 async function usrCheckMap() {
@@ -53,7 +53,10 @@ async function usrCheckMap() {
             return route.abort();
         });
         await page.setContent(`<!DOCTYPE html><base href="https://test.invalid/">
-            <style>body{margin:80px 16px 0}</style>
+            <style>
+                body { margin: 80px 16px 0; }
+                #GridUtilsContainerContainer { position: fixed; top: 80px; left: 16px; width: 100%; height: 52px; z-index: 2000; }
+            </style>
             <main id="SectionContainer"></main>`);
         const styles = fs.readFileSync(path.join(directory, 'UsrCartographyThreePaneStyles.less'), 'utf8');
         await page.addStyleTag({ content: (await less.render(styles)).css });
@@ -139,7 +142,16 @@ async function usrCheckMap() {
                     node.classList.add(...values.wrapClass);
                     document.getElementById(parentName).appendChild(node);
                 }
-                document.getElementById('UsrCartographyRegistry').innerHTML = '<input aria-label="Фильтр">';
+                document.getElementById('UsrCartographyRegistry').innerHTML = `
+                    <div id="QuickFilterViewContainer">
+                        <div id="GridUtilsContainerContainer"><input aria-label="Фильтр"></div>
+                    </div>
+                    <div id="LeftSectionContainer" class="left-section-container" hidden>
+                        <div id="ExtendedFiltersContainer" class="left-inner-el">
+                            <div id="ExtendedFilterContainer"><button>Применить</button></div>
+                        </div>
+                    </div>
+                    <div id="DataViewsContainer">Записи</div>`;
                 window.card = true;
                 window.model = Object.assign({
                     callParent() {}, get() { return window.card; }, on() {}, un() {}
@@ -174,12 +186,30 @@ async function usrCheckMap() {
         assert.equal(await page.evaluate(() => providerCalls), 1);
         assert.ok(await page.evaluate(() => {
             const { provider, map } = view();
+            window.firstMap = map;
             map.doubleClickZoom.disable();
             map.fire('dblclick', { latlng: map.getCenter() });
             map.doubleClickZoom.enable();
             return provider.module instanceof BPMSoft.YandexMapsModule &&
                 provider.model.get('LeafletMap') === map && provider.model.get('IsModalBox') === false;
         }));
+        // Видимая карта и разделители должны принимать нажатия даже при открытом редакторе условий.
+        const initialMapBounds = await map.boundingBox();
+        const sidebar = page.locator('#LeftSectionContainer');
+        for (const visible of [true, false]) {
+            await sidebar.evaluate((panel, show) => { panel.hidden = !show; }, visible);
+            assert.equal(await sidebar.isVisible(), visible);
+            if (visible) await sidebar.getByRole('button').click({ trial: true });
+            for (const control of [select, map.locator('.leaflet-control-zoom-in'), vertical, horizontal]) {
+                await control.click({ trial: true });
+            }
+            assert.deepEqual(await map.boundingBox(), initialMapBounds);
+            assert.ok(await page.evaluate(() => {
+                const { map, host } = view();
+                const size = map.getSize();
+                return map === firstMap && providerCalls === 1 && size.x === host.clientWidth && size.y === host.clientHeight;
+            }));
+        }
         for (const [width, height] of [[1366, 768], [1920, 1080], [1000, 308], [1000, 520]]) {
             await page.setViewportSize({ width, height });
             await page.waitForFunction(() => {
@@ -214,7 +244,6 @@ async function usrCheckMap() {
         await popup.waitFor({ state: 'hidden' });
         assert.equal(await select.inputValue(), '');
         await page.evaluate(() => {
-            window.firstMap = view().map;
             view().usrSetRoute(view().trackers.slice(0, 3));
             view().usrSetTrackers([{ ...view().trackers[0], name: '<b>Данные</b>' }, { lat: NaN, lng: 0 }]);
         });
@@ -386,7 +415,7 @@ async function usrCheckMap() {
         assert.equal(await markers.count(), 4);
         await page.evaluate(() => model.destroy());
         assert.deepEqual(errors, []);
-        console.log('В Edge с RequireJS, Leaflet 1.9.4 и LESS проверены карта, трекеры, линия, оба разделителя, скрытие и возврат карты, отказы и очистка. BaseMapsModule и YandexMapsModule из .md, окружение и тайлы имитированы.');
+        console.log('В Edge с RequireJS, Leaflet 1.9.4 и LESS проверены карта и оба разделителя при переключении фильтров, трекеры, линия, скрытие и возврат карты, отказы и очистка. BaseMapsModule и YandexMapsModule из .md, окружение и тайлы имитированы.');
     } finally {
         await browser.close();
     }

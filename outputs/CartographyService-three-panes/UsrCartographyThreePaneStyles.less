@@ -54,28 +54,79 @@
     padding: 0 4px 8px 0;
 }
 
-/* Первая колонка сжимается до нуля, когда BPMSoft скрывает боковую панель.
- * Остаток ширины, минимум 55%, получают представления реестра.
+/* Закреплённые элементы реестра позиционируются и рисуются внутри левой
+ * области. При скрытой боковой панели первая колонка сжимается до нуля.
  */
 .usr-cartography-host .usr-cartography-registry {
+    contain: layout paint;
     display: grid;
     grid-template-columns: minmax(0, max-content) minmax(55%, 1fr);
-    grid-template-rows: auto minmax(0, 1fr);
+    grid-template-rows: auto auto minmax(0, 1fr);
+    grid-template-areas:
+        "quick quick"
+        "tools tools"
+        "filters records";
 }
 
-.usr-cartography-registry > [data-item-marker="QuickFilterViewContainer"],
-.usr-cartography-registry > [id$="QuickFilterViewContainer"],
-.usr-cartography-registry > [id$="QuickFilterViewContainerContainer"] {
-    grid-row: 1;
-    grid-column: 1 / span 2;
-    min-width: 0;
+/* Общая панель раздела может остаться непосредственно в SectionContainer
+ * после вставки рабочей области по индексу 0. Сохраняем её над всей областью.
+ */
+.usr-cartography-host:has(
+    > #GridUtilsContainerContainer, > [data-item-marker="GridUtilsContainer"],
+    > [id$="GridUtilsContainer"], > [id$="GridUtilsContainerContainer"]
+) {
+    display: flex;
+    flex-direction: column;
 }
 
-.usr-cartography-registry > [data-item-marker="DataViewsContainer"],
-.usr-cartography-registry > [id$="DataViewsContainer"],
-.usr-cartography-registry > [id$="DataViewsContainerContainer"] {
-    grid-row: 2;
-    grid-column: 2;
+.usr-cartography-host > :is(
+    [data-item-marker="GridUtilsContainer"], [id$="GridUtilsContainer"], [id$="GridUtilsContainerContainer"]
+) {
+    order: -1;
+    flex: none;
+}
+
+/* Панель инструментов участвует в расчёте высоты своего родителя.
+ * Если она отрисована отдельно от быстрых фильтров, ей отведена своя
+ * строка. Вложенная панель остаётся в своём представлении.
+ */
+.usr-cartography-host > :is(
+    #GridUtilsContainerContainer, [data-item-marker="GridUtilsContainer"],
+    [id$="GridUtilsContainer"], [id$="GridUtilsContainerContainer"]
+),
+.usr-cartography-host .usr-cartography-registry :is(
+    #GridUtilsContainerContainer, [data-item-marker="GridUtilsContainer"],
+    [id$="GridUtilsContainer"], [id$="GridUtilsContainerContainer"]
+),
+.usr-cartography-host .usr-cartography-registry > :is(
+    [data-item-marker="QuickFilterViewContainer"], [id$="QuickFilterViewContainer"], [id$="QuickFilterViewContainerContainer"]
+) {
+    box-sizing: border-box;
+    position: relative !important;
+    inset: auto !important;
+    float: none !important;
+    margin: 0 !important;
+    width: 100% !important;
+    min-width: 0 !important;
+    height: auto !important;
+}
+
+.usr-cartography-registry > :is(
+    [data-item-marker="QuickFilterViewContainer"], [id$="QuickFilterViewContainer"], [id$="QuickFilterViewContainerContainer"]
+) {
+    grid-area: quick;
+}
+
+.usr-cartography-registry > :is(
+    [data-item-marker="GridUtilsContainer"], [id$="GridUtilsContainer"], [id$="GridUtilsContainerContainer"]
+) {
+    grid-area: tools;
+}
+
+.usr-cartography-registry > :is(
+    [data-item-marker="DataViewsContainer"], [id$="DataViewsContainer"], [id$="DataViewsContainerContainer"]
+) {
+    grid-area: records;
     align-self: start;
     box-sizing: border-box;
     margin: 0;
@@ -195,14 +246,17 @@
 }
 
 /* Снимаем привязку редактора к окну. Видимостью по-прежнему управляет BPMSoft. */
-.usr-cartography-registry #LeftSectionContainer,
-.usr-cartography-registry #LeftSectionContainer .left-inner-el,
-.usr-cartography-registry #ExtendedFiltersContainer #ExtendedFilterContainer {
+.usr-cartography-registry :is(
+    #ExtendedFilterContainer, .left-inner-el, [data-item-marker="ExtendedFiltersContainer"],
+    [id$="ExtendedFiltersContainer"], [id$="ExtendedFiltersContainerContainer"],
+    [id$="ExtendedFilterContainer"], [id$="ExtendedFilterContainerContainer"]
+) {
     box-sizing: border-box;
     position: relative !important;
     inset: auto !important;
     float: none !important;
     margin: 0 !important;
+    width: 100% !important;
     min-width: 0 !important;
     max-width: 100% !important;
     height: auto !important;
@@ -210,20 +264,25 @@
     max-height: none !important;
 }
 
-.usr-cartography-registry #LeftSectionContainer .left-inner-el,
-.usr-cartography-registry #ExtendedFiltersContainer #ExtendedFilterContainer {
-    width: 100% !important;
-}
-
 /* Штатная ширина панели ограничена первой колонкой. При прокрутке записей
  * панель остаётся у верхней границы, длинный список условий прокручивается внутри.
  */
-.usr-cartography-host .usr-cartography-registry #LeftSectionContainer {
-    grid-row: 2;
-    grid-column: 1;
+.usr-cartography-host .usr-cartography-registry > :is(
+    #LeftSectionContainer, .left-section-container, [data-item-marker="LeftSectionContainer"],
+    [id$="LeftSectionContainer"], [id$="LeftSectionContainerContainer"]
+) {
+    grid-area: filters;
     align-self: stretch;
+    box-sizing: border-box;
+    margin: 0 !important;
     width: 320px;
+    min-width: 0 !important;
+    max-width: 100% !important;
+    height: auto !important;
+    min-height: 0 !important;
+    max-height: none !important;
     position: sticky !important;
+    inset: auto !important;
     top: 0 !important;
     overflow: auto !important;
 }
