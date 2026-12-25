@@ -127,6 +127,7 @@ async function usrCheckMap() {
                 }
             };
             define('MapsUtilities', BPMSoft.MapsUtilities);
+            define('ConfigurationEnums', { CardStateV2: { EDIT: 'edit' } });
         });
         for (const name of ['UsrCartographyMapProvider', 'UsrCartographyTrackers', 'UsrCartographyMap',
             'UsrCartographyPaneSplitter', 'UsrCartographyLayout', 'CartographyService']) {
@@ -156,6 +157,13 @@ async function usrCheckMap() {
                 window.model = Object.assign({
                     callParent() {}, get() { return window.card; }, on() {}, un() {}
                 }, section.methods);
+                /**
+                 * Оставляет нижнюю панель пустой независимо от GUID, заданного в разделе.
+                 * @returns {object} Настройки карточки без выбранной записи.
+                 */
+                window.model.usrGetTabsPageConfig = function() {
+                    return { ...section.methods.usrGetTabsPageConfig(), primaryColumnValue: '' };
+                };
                 window.view = () => window.model.usrGetTrackerMap();
                 window.model.onRender();
                 resolve();

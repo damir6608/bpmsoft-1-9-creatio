@@ -144,6 +144,18 @@
     border-radius: 4px;
 }
 
+/* Прокруткой вкладок управляет нижняя панель. */
+.usr-cartography-bottom .schema-wrap:has(> .usr-cartography-tabs-root),
+.usr-cartography-bottom .usr-cartography-tabs-root {
+    box-sizing: border-box;
+    position: relative;
+    width: 100%;
+    min-width: 0;
+    height: auto;
+    min-height: 0;
+    overflow: visible;
+}
+
 /* Полоса остаётся в сетке, даже когда одна из соседних панелей свёрнута. */
 .usr-cartography-workspace .usr-cartography-splitter {
     position: relative;

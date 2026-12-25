@@ -40,10 +40,11 @@
   "diagnostics": "passed",
   "independentScroll": "passed",
   "modeSwitch": "passed",
+  "pageTabsDiff": "passed on a synthetic page",
   "splitters": "passed",
   "collapseAndRestore": "passed",
   "keyboard": "passed",
   "resize": "passed",
   "cleanup": "passed",
-  "limitations": "Synthetic DOM with a map test double. Does not cover the BPMSoft runtime, inherited schema, actual filters or data loading."
+  "limitations": "Synthetic DOM with map and sandbox test doubles. Does not cover the BPMSoft runtime, actual inherited schemas, filters or record loading."
 }

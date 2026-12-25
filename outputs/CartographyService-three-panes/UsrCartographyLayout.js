@@ -4,7 +4,8 @@ define("UsrCartographyLayout", ["UsrCartographyMap", "UsrCartographyPaneSplitter
     /**
      * Управляет тремя панелями, двумя разделителями и картой в экземпляре раздела.
      * @constructor
-     * @param {Object} model Модель раздела с атрибутом IsCardVisible и событиями его изменения.
+     * @param {Object} model Модель раздела с атрибутом IsCardVisible, событиями его изменения
+     * и методами usrLoadPageTabs и usrUnloadPageTabs для управления вложенной карточкой.
      */
     function UsrCartographyLayout(model) {
         this.model = model;
@@ -48,7 +49,7 @@ define("UsrCartographyLayout", ["UsrCartographyMap", "UsrCartographyPaneSplitter
         }
     };
 
-    /** Подключает дочерние элементы, в том числе появившиеся после первого рендера. */
+    /** Подключает карту и разделители, находит панель вкладок и ожидает запоздавшие узлы. */
     UsrCartographyLayout.prototype.usrAttachChildren = function() {
         if (!this.map) {
             var mapHost = this.root.querySelector(".usr-cartography-map");
@@ -61,8 +62,9 @@ define("UsrCartographyLayout", ["UsrCartographyMap", "UsrCartographyPaneSplitter
         }
         this.columns.usrAttach(this.root);
         this.rows.usrAttach(this.root);
+        this.bottom = this.root.querySelector(".usr-cartography-bottom");
         // Вставка в готовую сетку не всегда меняет её размер.
-        if (this.map && this.columns.bar && this.rows.bar) {
+        if (this.map && this.columns.bar && this.rows.bar && this.bottom) {
             this.usrStopWaiting();
         } else if (!this.pendingChildren && window.MutationObserver) {
             this.pendingChildren = new window.MutationObserver(this.schedule);
@@ -78,19 +80,20 @@ define("UsrCartographyLayout", ["UsrCartographyMap", "UsrCartographyPaneSplitter
         }
     };
 
-    /** Возвращает штатный режим карточки или подгоняет три панели под видимую часть окна. */
+    /** Переключает встроенную и штатную карточки и подгоняет панели под видимую часть окна. */
     UsrCartographyLayout.prototype.usrRefresh = function() {
         this.frame = null;
         if (!this.root || !document.documentElement.contains(this.root)) {
             return;
         }
-        if (!this.map || !this.columns.bar || !this.rows.bar) {
+        if (!this.map || !this.columns.bar || !this.rows.bar || !this.bottom) {
             this.usrAttachChildren();
         }
         var suspended = this.model.get("IsCardVisible") === true;
         this.root.classList.toggle("usr-cartography-workspace--suspended", suspended);
         this.host.classList.toggle("usr-cartography-host", !suspended);
         if (suspended) {
+            this.model.usrUnloadPageTabs();
             this.usrStopDrag();
             this.root.style.removeProperty("height");
             return;
@@ -105,6 +108,9 @@ define("UsrCartographyLayout", ["UsrCartographyMap", "UsrCartographyPaneSplitter
         if (this.map) {
             this.map.usrRefresh();
         }
+        if (this.bottom && this.columns.share < 1 && this.rows.share < 1) {
+            this.model.usrLoadPageTabs(this.bottom.id);
+        }
     };
 
     /** Завершает оба захвата перед сменой режима или при потере окном фокуса. */
@@ -113,7 +119,7 @@ define("UsrCartographyLayout", ["UsrCartographyMap", "UsrCartographyPaneSplitter
         this.rows.usrStopDrag();
     };
 
-    /** Освобождает подписки, захват указателя, карту и стили перед заменой дерева или закрытием. */
+    /** Освобождает подписки, захват указателя, карточку, карту и стили перед заменой дерева или закрытием. */
     UsrCartographyLayout.prototype.usrDetach = function() {
         if (!this.root) {
             return;
@@ -132,6 +138,8 @@ define("UsrCartographyLayout", ["UsrCartographyMap", "UsrCartographyPaneSplitter
         }
         this.columns.usrDetach();
         this.rows.usrDetach();
+        this.model.usrUnloadPageTabs();
+        this.bottom = null;
         if (this.map) {
             this.map.usrDestroy();
             this.map = null;

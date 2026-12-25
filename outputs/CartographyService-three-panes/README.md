@@ -2,8 +2,89 @@
 
 Исходники для IDE конфигурации классического интерфейса с родителем `BaseSectionV2`.
 Слева расположены штатные фильтры и реестр, справа сверху — карта с четырьмя
-тестовыми трекерами. Свободная панель под картой предназначена для содержимого
-раздела. По умолчанию колонки равны по ширине, а правые панели — по высоте.
+тестовыми трекерами. Под картой можно показать вкладки одного контрагента.
+По умолчанию колонки равны по ширине, а правые панели — по высоте.
+
+## Вкладки AccountPageV2 под картой
+
+В `sandbox.loadModule` передайте **`CardModuleV2`**. Он создаёт экземпляр страницы
+и загружает запись. Внешний `id` в конфигурации обозначает экземпляр модуля.
+GUID контрагента передаётся отдельно в **`instanceConfig.primaryColumnValue`**.
+
+### Подключение к существующему разделу
+
+1. Добавьте зависимости от пакетов, где доступны `AccountPageV2`, её нужные
+   замещения, `CardModuleV2` и `ConfigurationEnums`.
+2. Создайте **новую модель представления страницы редактирования** с кодом
+   `UsrCartographyAccountTabsPage`. В свойствах укажите родителя `AccountPageV2`,
+   объект `Account`. Вставьте [код дочерней страницы](UsrCartographyAccountTabsPage.js).
+   Оставьте стандартную страницу «Контрагенты» и её регистрацию без изменений.
+3. Обновите [раскладку](UsrCartographyLayout.js), [LESS](UsrCartographyThreePaneStyles.less)
+   и [замещение раздела](CartographyService.js). При ручном объединении сохраните
+   свой `loadModule`, добавьте зависимость `ConfigurationEnums` и методы
+   `usrGetTabsPageConfig`, `usrLoadPageTabs`, `usrUnloadPageTabs`.
+4. В `usrGetTabsPageConfig()` замените `primaryColumnValue: ""` на GUID
+   существующей доступной записи `Account` в кавычках. Пока значение пустое
+   или равно `BPMSoft.GUID_EMPTY`, панель остаётся пустой. Выбор строки
+   слева и трекера на карте на эту запись не влияет.
+
+Вызов внутри `usrLoadPageTabs` в развёрнутом виде выглядит так.
+Если ваша обёртка принимает имя и конфигурацию, замените в этом месте
+`this.sandbox.loadModule` на `this.loadModule`. При другой сигнатуре передайте
+эти же поля в тот вызов sandbox, который уже есть в обёртке. Достаточно одного вызова.
+
+```javascript
+this.sandbox.loadModule("CardModuleV2", {
+    id: this.sandbox.id + "_UsrCartographyPageTabs",
+    renderTo: "UsrCartographyBottomContent",
+    keepAlive: false,
+    instanceConfig: {
+        schemaName: "UsrCartographyAccountTabsPage",
+        entitySchemaName: "Account",
+        primaryColumnValue: accountId,
+        operation: ConfigurationEnums.CardStateV2.EDIT,
+        isSchemaConfigInitialized: true,
+        useHistoryState: false,
+        isSeparateMode: true
+    }
+});
+```
+
+В рабочем коде `renderTo` берётся у отрисованной нижней панели. При изменении
+размера или сворачивании панели экземпляр сохраняется. При показе штатной
+карточки, повторном рендере и уничтожении раздела выполняется
+`sandbox.unloadModule(id, renderTo, false)`. При возврате в реестр страница
+загружается заново. Если обёртка формирует собственный идентификатор модуля,
+передайте его и в выгрузку.
+
+### Как остаются только вкладки
+
+`AccountPageV2TabsContainerContainer` — DOM ID на полной странице. В `diff`
+используется метаимя `TabsContainer`. Дочерняя схема добавляет новый корень
+`UsrCartographyTabsRoot`, переносит в него унаследованный `TabsContainer`
+и затем убирает прежний `CardContentWrapper` с профилем, шапкой и кнопками.
+Операции выполняются над описанием представления до рендера. Итоговый DOM ID
+может начинаться с имени дочерней схемы.
+
+Вместе с `TabsContainer` сохраняются `Tabs`, вкладки и их содержимое.
+Модель страницы наследует `details`, методы и привязки `AccountPageV2`.
+Например, деталь с `masterColumn: "Id"` получает текущий `Account.Id` из
+модели карточки и фильтрует свою колонку `detailColumn` по этому значению.
+У отдельных деталей могут быть свои фильтры и отложенная загрузка при открытии вкладки.
+Дополнительный ESQ в разделе для этого примера не нужен.
+
+**Ограничение прототипа.** Режим `EDIT` открывает существующую запись с правами
+пользователя. Удаление кнопок страницы не запрещает изменение полей и действия
+деталей. Проверяйте на тестовой записи. Несохранённые изменения могут потеряться
+при выгрузке. Если код родительской страницы обращается к удалённым элементам
+или берёт данные только из полей профиля, проверьте эти зависимости отдельно.
+
+Для другой страницы создайте аналогичную дочернюю схему с нужным родителем
+и объектом. Сверьте в её иерархии метаимена корня и контейнера вкладок.
+В `usrGetTabsPageConfig()` замените `schemaName`, `entitySchemaName` и
+`primaryColumnValue`. Например, для родителя `ContactPageV2` это могут быть
+`UsrCartographyContactTabsPage`, `Contact` и GUID контакта. Контейнер под картой
+и механизм загрузки остаются прежними.
 
 ## Управление панелями
 
@@ -36,8 +117,9 @@ ESQ и не формирует адреса тайлов. Файлы `.md` с в
 
 | Файл | Назначение |
 | --- | --- |
-| `CartographyService.js` | Замещающая модель раздела. Зависит от `UsrCartographyLayout` и `css!UsrCartographyThreePaneStyles` |
-| `UsrCartographyLayout.js` | AMD-модуль раскладки. Зависит от `UsrCartographyMap` и `UsrCartographyPaneSplitter`. Управляет высотой, режимом карточки, подписками и жизненным циклом карты и двух разделителей |
+| `CartographyService.js` | Замещающая модель раздела. Зависит от `UsrCartographyLayout`, `ConfigurationEnums` и `css!UsrCartographyThreePaneStyles`. Загружает `CardModuleV2` через sandbox |
+| `UsrCartographyAccountTabsPage.js` | Дочерняя страница `AccountPageV2` для объекта `Account`. Выбирается в `instanceConfig.schemaName` |
+| `UsrCartographyLayout.js` | AMD-модуль раскладки. Зависит от `UsrCartographyMap` и `UsrCartographyPaneSplitter`. Управляет высотой, режимом карточки, подписками, картой и разделителями. Сообщает разделу, когда показать или выгрузить вкладки |
 | `UsrCartographyPaneSplitter.js` | AMD-модуль без зависимостей. Каждый экземпляр управляет одним разделителем, хранит пропорции панелей и обрабатывает события указателя и клавиатуры |
 | `UsrCartographyMap.js` | AMD-модуль с классом карты, управлением и слоями. Зависит от `UsrCartographyMapProvider` и `UsrCartographyTrackers` |
 | `UsrCartographyMapProvider.js` | Адаптер карты с прямой AMD-зависимостью от `MapsUtilities`. При показе панели загружает `BaseMapsModule`, затем модуль выбранного провайдера. Создаёт экземпляр модуля и `BPMSoft.BaseViewModel` через `Ext.create` |
@@ -74,9 +156,8 @@ ESQ и не формирует адреса тайлов. Файлы `.md` с в
 Длинный список условий прокручивается внутри неё. Когда панель скрыта,
 записи занимают всю ширину левой области.
 
-Если в разделе уже есть оба разделителя и три операции `move`, замените целиком
-содержимое вкладки LESS модуля `UsrCartographyThreePaneStyles` и обновите
-страницу со сбросом кэша. Схема и код управления картой и разделителями прежние.
+Если в разделе уже есть оба разделителя и три операции `move`, сохраните их
+при обновлении. Для подключения вкладок выполните шаги в начале README.
 В более ранней версии также замените блок `move` в `CartographyService.js`.
 Если в вашей схеме реестр называется `SblCartographyRegistry`, сохраните это
 имя в `parentName` всех трёх операций и действующий класс `usr-cartography-registry`.
@@ -120,9 +201,9 @@ ESQ и не формирует адреса тайлов. Файлы `.md` с в
 (`window.requirejs` или `window.require`). Передавать `require` в аргументах
 фабрики адаптера не нужно.
 
-Если к моменту `onRender` внутри `UsrCartographyWorkspace` ещё нет карты или
-одного из разделителей, `UsrCartographyLayout` следит за появлением вложенных
-узлов через `MutationObserver`. После подключения всех трёх элементов наблюдение
+Если к моменту `onRender` внутри `UsrCartographyWorkspace` ещё нет контейнера карты,
+нижней панели или одного из разделителей, `UsrCartographyLayout` следит за появлением
+узлов через `MutationObserver`. После подключения всех четырёх элементов наблюдение
 за вставкой узлов прекращается.
 При первом показе панели адаптер вызывает `MapsUtilities.getMapsProviderConfigAsync()`.
 Сверьте имя метода с модулем `MapsUtilities` на стенде. Адаптер ожидает объект
@@ -189,8 +270,8 @@ ESQ и не формирует адреса тайлов. Файлы `.md` с в
 
 Если замещение уже есть, объедините код с ним.
 
-- Подключите `UsrCartographyLayout` первым аргументом фабрики вместо прямой
-  зависимости от `UsrCartographyMap`. Поставьте `css!UsrCartographyThreePaneStyles`
+- Подключите `UsrCartographyLayout` и `ConfigurationEnums` первыми зависимостями
+  и аргументами фабрики. Поставьте `css!UsrCartographyThreePaneStyles`
   последней зависимостью. Имя модуля стилей сохранено для совместимости.
 - Перенесите объявления `platform`, `workspaceId`, `leftId` в фабрику.
 - Замените старые вставки раскладки в `diff` на блок из файла. Внутри
@@ -198,8 +279,8 @@ ESQ и не формирует адреса тайлов. Файлы `.md` с в
   `UsrCartographySplitter` и `UsrCartographyRight`. Внутри `UsrCartographyRight`
   находятся `UsrCartographyTopContent`, `UsrCartographyHorizontalSplitter`
   и `UsrCartographyBottomContent`. Единственный `UsrCartographyMapHost` вложен
-  в `UsrCartographyTopContent`. Элементы под картой добавляйте в `items`
-  контейнера `UsrCartographyBottomContent`.
+  в `UsrCartographyTopContent`. Оставьте `items` контейнера
+  `UsrCartographyBottomContent` пустым для представления `CardModuleV2`.
   Сохраните проверенные для вашего раздела операции переноса фильтров и реестра.
 - Обновите `usrGetTrackerMap`, `onRender`, `onSectionModeChanged` и `destroy`.
   Уберите старые `usrStartThreePaneLayout` и `usrStopThreePaneLayout`.
@@ -274,6 +355,31 @@ if (map) {
 
 ## Проверка в BPMSoft после подключения
 
+### Вкладки и данные
+
+1. Сверьте `CardModuleV2` вашей сборки с `usrGetTabsPageConfig()`. Для передачи
+   через `instanceConfig` свойства должны быть объявлены в классе модуля или его
+   предках. Проверьте чтение `primaryColumnValue`, `operation` и флагов истории.
+   Откройте унаследованный `diff` страницы и проверьте путь
+   `CardContentWrapper → CardContentContainer → TabsContainer → Tabs`.
+   После применения дочернего `diff` должен остаться один корневой элемент.
+2. Откройте раздел с указанным GUID. В отладчике на `onEntityInitialized`
+   дочерней страницы сравните `this.get("Id")` с GUID. Сверьте значения полей
+   и строки двух деталей с той же записью в разделе «Контрагенты». На вкладке
+   «Сеть» проверьте фильтр запросов деталей при переключении вкладок. Повторите
+   с другим контрагентом, у которого отличаются связанные записи.
+3. Если запись не загрузилась, временно укажите `schemaName: "AccountPageV2"`
+   на тестовом стенде. Это загрузит всю карточку. Если и там нет данных,
+   проверьте GUID, права и передачу параметров в `CardModuleV2`. Если полная
+   карточка работает, проверьте родителя дочерней схемы, перенос `TabsContainer`
+   до удаления прежнего корня и обработчики, зависящие от удалённых полей.
+4. Проверьте URL, заголовок и меню раздела, сочетания клавиш, открытие и закрытие
+   штатной карточки. После возврата ожидается один модуль внизу, без повторных
+   запросов при изменении размера. Убедитесь, что обычная `AccountPageV2`
+   по-прежнему показывает профиль и кнопки.
+
+### Реестр, карта и раскладка
+
 1. Откройте реестр, включите «Фильтры/Группы → Перейти в расширенный режим».
    Проверьте, что первое условие, его выпадающее меню и кнопка применения
    доступны слева от записей. Панель инструментов не должна закрывать фильтр,
@@ -291,7 +397,7 @@ if (map) {
    Сопоставьте положение одной точки с той же координатой в Яндекс Картах.
 5. Выберите трекер в списке и щёлкните другую метку. Проверьте сведения,
    возврат ко всем точкам и прокрутку реестра без смещения карты.
-6. Заполните нижнюю панель и проверьте её прокрутку независимо от реестра.
+6. Откройте длинную вкладку внизу и проверьте её прокрутку независимо от реестра.
    Перетащите каждый разделитель до обоих краёв. Верните скрытые панели нажатием
    на полосу, проверьте размеры карты, выбранный трекер и доступность фильтров.
    Проверьте сброс двойным щелчком и управление с клавиатуры.
@@ -320,6 +426,9 @@ $env:NODE_PATH = "$deps/node_modules;$runtime/node_modules"
 
 Первые два сценария подменяют класс карты для проверки `diff`, размеров,
 независимой прокрутки, управления разделителями, переключения режима и очистки подписок.
+Они имитируют sandbox. Первый проверяет параметры загрузки записи и выгрузку,
+второй применяет операции дочерней схемы к упрощённому дереву страницы в Edge.
+Эти тесты не выполняют код `CardModuleV2`, запросы данных и реальный сборщик схем.
 Второй сценарий имитирует переключение быстрых фильтров, расширенных условий
 и групп. Он проверяет размеры и прокрутку панелей, попадание указателя по
 фильтру и разделителям, несколько вариантов вложенности `GridUtilsContainerContainer`
@@ -345,6 +454,14 @@ $env:NODE_PATH = "$deps/node_modules;$runtime/node_modules"
 ## Источники для сверки
 
 - [Модель представления BPMSoft 1.9](https://edu.bpmsoft.ru/baza-znaniy/konfiguratsionnye-elementy/model-predstavleniya/?version=1.9) и [клиентские модули](https://edu.bpmsoft.ru/baza-znaniy/konfiguratsionnye-elementy/modul/?version=1.9).
+- [Объект Sandbox](https://edu.bpmsoft.ru/baza-znaniy/sandbox/obekt-sandbox/?version=1.9),
+  [контейнеры страницы записи](https://edu.bpmsoft.ru/baza-znaniy/stranitsi-zapisi/stranitsa-zapisi/?version=1.9)
+  и [операции diff](https://edu.bpmsoft.ru/baza-znaniy/skhemy/primer-ispolzovaniya-svoystva-diff/?version=1.9) BPMSoft 1.9.
+  Открытые копии описаний [sandbox](https://github.com/Barashkin/BPMSoft.EDU/blob/main/baza-znaniy/sandbox/obekt-sandbox.md)
+  и [страницы](https://github.com/Barashkin/BPMSoft.EDU/blob/main/baza-znaniy/stranitsi-zapisi/stranitsa-zapisi.md).
+- За основу параметров `instanceConfig` взят [пример Creatio для CardModuleV2, стр. 5–6](https://academy.creatio.com/docs/sites/academy_en/files/pdf/node/1281/Loading_and_unloading_modules_.pdf#page=5).
+  В комплекте нет исходников `CardModuleV2`, `BasePageV2` и `AccountPageV2` целевой установки.
+  Набор полей и иерархию контейнеров нужно подтвердить на стенде BPMSoft 1.9.
 - [Настройка карт BPMSoft 1.9](https://edu.bpmsoft.ru/baza-znaniy/karty/nastroyka-kart/?version=1.9) и [работа с картами](https://edu.bpmsoft.ru/baza-znaniy/karty/rabota-s-kartami/?version=1.9).
 - [Справочник Leaflet 1.9.4](https://leafletjs.com/reference-1.9.4.html) для проверки слоёв в локальном тесте.
 - Происхождение шаблона — [контейнеры разделов Creatio](https://academy.creatio.com/docs/developer/interface_elements/section/overview), [операции diff](https://academy.creatio.com/docs/developer/front_end_development/client_schema/overview/diff) и [Grid.scrollElId](https://academy.creatio.com/api/jscoreapi/7.15.0/source/grid.html). Реализацию сверяйте с BPMSoft 1.9.

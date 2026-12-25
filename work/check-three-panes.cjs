@@ -11,7 +11,7 @@ for (const file of fs.readdirSync(directory).filter(file => file.endsWith('.js')
 const styles = fs.readFileSync(path.join(directory, 'UsrCartographyThreePaneStyles.less'), 'utf8');
 
 /**
- * Проверяет раскладку раздела, доступность фильтра и изоляцию стилей на имитации контейнеров.
+ * Проверяет раскладку раздела, встраивание вкладок, доступность фильтра и изоляцию стилей на имитации контейнеров.
  * @returns {Promise<void>} Завершение проверок в Edge.
  */
 async function usrCheckLayout() {
@@ -37,6 +37,7 @@ async function usrCheckLayout() {
                 background: white;
             }
             .display-none { display: none; }
+            .schema-wrap { height: 100vh; overflow: hidden; }
             #DataGrid .row { height: 30px; border-bottom: 1px solid #ddd; }
         </style><header>Оболочка приложения</header><main><div id="SectionContainer"></div></main>
         <aside hidden><div id="OtherGridUtilsContainerContainer"></div></aside>`);
@@ -49,9 +50,9 @@ async function usrCheckLayout() {
                 /** Имитирует освобождение карты при закрытии раздела. */
                 usrDestroy() {}
             }
-            const modules = { UsrCartographyMap };
+            const modules = { UsrCartographyMap, ConfigurationEnums: { CardStateV2: { EDIT: 'edit' } } };
             /**
-             * Подключает фабрики раскладки и раздела с имитацией карты.
+             * Подключает фабрики раскладки, раздела и страницы с имитацией карты.
              * @param {string} name Имя схемы.
              * @param {string[]} dependencies Список AMD-зависимостей.
              * @param {Function} factory Фабрика модели раздела.
@@ -59,9 +60,11 @@ async function usrCheckLayout() {
             window.define = (name, dependencies, factory) => {
                 modules[name] = factory(...dependencies.map(id => modules[id]));
                 if (name === 'CartographyService') window.sectionDefinition = modules[name];
+                if (name === 'UsrCartographyAccountTabsPage') window.tabsDefinition = modules[name];
             };
         });
-        for (const name of ['UsrCartographyPaneSplitter', 'UsrCartographyLayout', 'CartographyService']) {
+        for (const name of ['UsrCartographyPaneSplitter', 'UsrCartographyLayout', 'UsrCartographyAccountTabsPage',
+            'CartographyService']) {
             await page.addScriptTag({ path: path.join(directory, name + '.js') });
         }
         await page.evaluate(() => {
@@ -133,21 +136,78 @@ async function usrCheckLayout() {
                 if (node.name === 'DataGrid') {
                     element.innerHTML = Array.from({ length: 100 }, (_, index) => '<div class="row">Запись ' + index + '</div>').join('');
                 }
-                if (node.name === 'UsrCartographyBottomContent') {
-                    element.innerHTML = '<div style="height:1800px">Содержимое нижней панели</div>';
-                }
                 node.items.forEach(child => element.appendChild(render(child)));
                 return element;
             };
             document.getElementById('SectionContainer').replaceWith(render(nodes.SectionContainer));
             window.modelEvents = {};
             window.modelValues = { IsCardVisible: false };
+            window.tabsLoads = 0;
             window.model = Object.assign({
+                sandbox: {
+                    id: 'TestSection',
+                    /**
+                     * Применяет diff дочерней страницы к имитации иерархии AccountPageV2.
+                     * @param {string} name Имя модуля карточки.
+                     * @param {object} config Контейнер renderTo и конфигурация записи instanceConfig.
+                     */
+                    loadModule(name, config) {
+                        const host = document.getElementById(config.renderTo);
+                        const page = config.instanceConfig;
+                        if (name !== 'CardModuleV2' || page.schemaName !== 'UsrCartographyAccountTabsPage' ||
+                            page.entitySchemaName !== tabsDefinition.entitySchemaName || host.childElementCount) {
+                            throw new Error('Некорректная загрузка вкладок');
+                        }
+                        const shell = document.createElement('div');
+                        shell.className = 'schema-wrap';
+                        shell.innerHTML = `<div id="CardContentWrapper">
+                            <div id="LeftModulesContainer">Профиль</div>
+                            <div id="CardContentContainer">
+                                <div id="HeaderContainer">Шапка</div>
+                                <div id="TabsContainer"><div id="Tabs">
+                                    <div style="height:1800px" id="TestDetail">Деталь</div>
+                                </div></div>
+                            </div></div>`;
+                        const tabBranch = shell.querySelector('#TabsContainer');
+                        for (const change of tabsDefinition.diff) {
+                            if (change.operation === 'insert' && !change.parentName) {
+                                shell.appendChild(render({ ...change, items: [] }));
+                            } else if (change.operation === 'move' && change.propertyName === 'items') {
+                                shell.querySelector('#' + change.parentName).appendChild(shell.querySelector('#' + change.name));
+                            } else if (change.operation === 'remove') {
+                                shell.querySelector('#' + change.name).remove();
+                            } else {
+                                throw new Error('Неизвестная операция в diff страницы');
+                            }
+                        }
+                        if (shell.childElementCount !== 1 || shell.querySelector('#TabsContainer') !== tabBranch) {
+                            throw new Error('Ветка вкладок потеряна или у страницы несколько корневых элементов');
+                        }
+                        host.appendChild(shell);
+                        window.tabsLoads++;
+                    },
+                    /**
+                     * Убирает представление карточки из нижней панели.
+                     * @param {string} id Идентификатор модуля.
+                     * @param {string} renderTo DOM-идентификатор контейнера.
+                     */
+                    unloadModule(id, renderTo) {
+                        document.getElementById(renderTo).replaceChildren();
+                    }
+                },
                 callParent() {},
                 get(name) { return window.modelValues[name]; },
                 on(name, callback) { window.modelEvents[name] = callback; },
                 un(name, callback) { if (window.modelEvents[name] === callback) delete window.modelEvents[name]; }
             }, window.sectionDefinition.methods);
+            /**
+             * Подставляет тестовый идентификатор контрагента для проверки встраивания.
+             * @returns {object} Параметры карточки с GUID тестовой записи.
+             */
+            window.model.usrGetTabsPageConfig = function() {
+                return { ...sectionDefinition.methods.usrGetTabsPageConfig(),
+                    primaryColumnValue: 'a5b92de6-7b3e-42cb-bad7-059a0b50487c' };
+            };
             window.model.onRender();
             window.gridScrollTarget = nodes.DataGrid.values.controlConfig.scrollElId;
         });
@@ -158,6 +218,10 @@ async function usrCheckLayout() {
         const horizontal = page.locator('#UsrCartographyHorizontalSplitter');
         const map = page.locator('#UsrCartographyTopContent > #UsrCartographyMapHost');
         const bottom = page.locator('#UsrCartographyBottomContent');
+        const detail = bottom.locator('.usr-cartography-tabs-root > #TabsContainer > #Tabs > #TestDetail');
+        assert.ok(await detail.isVisible());
+        assert.equal(await bottom.locator('#CardContentWrapper, #HeaderContainer, #LeftModulesContainer').count(), 0);
+        assert.equal(await bottom.locator('.schema-wrap').evaluate(node => node.clientHeight), 1800);
         assert.deepEqual(await root.evaluate(node => Array.from(node.children, child => child.id)),
             ['UsrCartographyRegistry', 'UsrCartographySplitter', 'UsrCartographyRight']);
         assert.deepEqual(await right.evaluate(node => Array.from(node.children, child => child.id)),
@@ -474,6 +538,7 @@ async function usrCheckLayout() {
         await usrDragSplitter(vertical, 0);
         await registry.waitFor({ state: 'hidden' });
         await usrWaitForShare(horizontal, 0.4);
+        assert.equal(await page.evaluate(() => window.tabsLoads), 1);
         await page.evaluate(() => {
             window.modelValues.IsCardVisible = true;
             window.model.onSectionModeChanged();
@@ -481,6 +546,7 @@ async function usrCheckLayout() {
         await map.waitFor({ state: 'hidden' });
         await vertical.waitFor({ state: 'hidden' });
         await horizontal.waitFor({ state: 'hidden' });
+        assert.equal(await detail.count(), 0);
         assert.ok(await registry.isVisible());
         await page.evaluate(() => {
             window.modelValues.IsCardVisible = false;
@@ -488,6 +554,8 @@ async function usrCheckLayout() {
         });
         await usrWaitForShare(vertical, 0);
         await usrWaitForShare(horizontal, 0.4);
+        assert.ok(await detail.isVisible());
+        assert.equal(await page.evaluate(() => window.tabsLoads), 2);
         await usrDragSplitter(vertical, 0.6);
         for (const [width, height] of [[1366, 768], [720, 520]]) {
             await page.setViewportSize({ width, height });
@@ -518,15 +586,16 @@ async function usrCheckLayout() {
             assert.equal(await splitter.getAttribute('aria-valuetext'), '50%');
         }
         await page.evaluate(() => { window.model.destroy(); });
+        assert.equal(await detail.count(), 0);
         assert.equal(await page.locator('.usr-cartography-host').count(), 0);
         assert.equal(await page.evaluate(() => Object.keys(window.modelEvents).length), 0);
         assert.deepEqual(errors, []);
         const report = {
             syntax: 'passed', syntheticLayout: results, filterPanelLayout: 'passed', gridUtilsOverlap: 'passed',
             sectionIsolation: 'passed', diagnostics: 'passed',
-            independentScroll: 'passed', modeSwitch: 'passed',
+            independentScroll: 'passed', modeSwitch: 'passed', pageTabsDiff: 'passed on a synthetic page',
             splitters: 'passed', collapseAndRestore: 'passed', keyboard: 'passed', resize: 'passed', cleanup: 'passed',
-            limitations: 'Synthetic DOM with a map test double. Does not cover the BPMSoft runtime, inherited schema, actual filters or data loading.'
+            limitations: 'Synthetic DOM with map and sandbox test doubles. Does not cover the BPMSoft runtime, actual inherited schemas, filters or record loading.'
         };
         fs.writeFileSync('work/three-pane-check-results.json', JSON.stringify(report, null, 2));
         console.log(JSON.stringify(report, null, 2));

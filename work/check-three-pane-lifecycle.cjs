@@ -25,6 +25,7 @@ const host = { parentElement: body, classList: classList() };
 let top = 110;
 let hasWorkspace = true;
 let mapHost = { id: 'UsrCartographyMapHost' };
+let bottom = { id: 'UsrCartographyBottomContent' };
 /**
  * Создаёт сетку для имитации колонок или строк.
  * @returns {object} Классы и изменяемые свойства CSS контейнера.
@@ -96,12 +97,13 @@ const root = {
     getBoundingClientRect: () => ({ top, width: 1008 }),
     /**
      * Находит дочерний элемент рабочей области.
-     * @param {string} selector Селектор карты или разделителя.
+     * @param {string} selector Селектор карты, нижней панели или разделителя.
      * @returns {object|null} Имитация узла, если он присутствует.
      */
     querySelector: selector => ({
         '.usr-cartography-splitter--vertical': splitter,
         '.usr-cartography-splitter--horizontal': horizontal,
+        '.usr-cartography-bottom': bottom,
         '.usr-cartography-map': mapHost
     })[selector] || null
 };
@@ -137,10 +139,10 @@ class UsrCartographyMap {
 const listeners = new Map();
 const frames = new Map();
 let sequence = 0;
-const modules = { UsrCartographyMap };
+const modules = { UsrCartographyMap, ConfigurationEnums: { CardStateV2: { EDIT: 'edit' } } };
 let activeObservers = 0;
 const fakeWindow = {
-    BPMSoft: { ViewItemType: { CONTAINER: 7 } },
+    BPMSoft: { ViewItemType: { CONTAINER: 7 }, GUID_EMPTY: '00000000-0000-0000-0000-000000000000' },
     innerHeight: 768,
     requestAnimationFrame(callback) { frames.set(++sequence, callback); return sequence; },
     cancelAnimationFrame(id) { frames.delete(id); },
@@ -175,7 +177,7 @@ const context = {
         const expected = {
             UsrCartographyPaneSplitter: [],
             UsrCartographyLayout: ['UsrCartographyMap', 'UsrCartographyPaneSplitter'],
-            CartographyService: ['UsrCartographyLayout', 'css!UsrCartographyThreePaneStyles']
+            CartographyService: ['UsrCartographyLayout', 'ConfigurationEnums', 'css!UsrCartographyThreePaneStyles']
         };
         assert.deepEqual(Array.from(dependencies), expected[name]);
         modules[name] = factory(...dependencies.map(id => modules[id]));
@@ -217,7 +219,45 @@ assert.equal(definition.diff.find(item => item.name === 'DataGrid').values.contr
 const events = new Map();
 let cardVisible = false;
 let parentCalls = 0;
+const accountId = 'a5b92de6-7b3e-42cb-bad7-059a0b50487c';
+let tabsLoads = 0;
+let tabsModule = null;
 const model = Object.assign({
+    sandbox: {
+        id: 'Section_1',
+        /**
+         * Проверяет параметры открытия записи и исключает параллельную загрузку второй карточки.
+         * @param {string} name Имя модуля.
+         * @param {object} config Параметры экземпляра id, renderTo, keepAlive и instanceConfig.
+         */
+        loadModule(name, config) {
+            assert.equal(tabsModule, null);
+            assert.equal(cardVisible, false);
+            assert.equal(name, 'CardModuleV2');
+            assert.equal(config.id, this.id + '_UsrCartographyPageTabs');
+            assert.equal(config.renderTo, bottom.id);
+            assert.equal(config.keepAlive, false);
+            assert.deepEqual({ ...config.instanceConfig }, {
+                schemaName: 'UsrCartographyAccountTabsPage', entitySchemaName: 'Account',
+                primaryColumnValue: accountId, operation: 'edit', isSchemaConfigInitialized: true,
+                useHistoryState: false, isSeparateMode: true
+            });
+            tabsModule = config;
+            tabsLoads++;
+        },
+        /**
+         * Проверяет выгрузку именно того экземпляра, который находится под картой.
+         * @param {string} id Идентификатор экземпляра.
+         * @param {string} renderTo DOM-идентификатор панели.
+         * @param {boolean} keepAlive Признак сохранения модели в памяти.
+         */
+        unloadModule(id, renderTo, keepAlive) {
+            assert.equal(id, tabsModule.id);
+            assert.equal(renderTo, tabsModule.renderTo);
+            assert.equal(keepAlive, false);
+            tabsModule = null;
+        }
+    },
     get: name => name === 'IsCardVisible' ? cardVisible : undefined,
     on(name, callback) { if (!events.has(name)) events.set(name, new Set()); events.get(name).add(callback); },
     un(name, callback) { events.get(name)?.delete(callback); },
@@ -242,7 +282,28 @@ function usrPointer(type, coordinate, bar = splitter, id = 1) {
         clientY: bar === horizontal ? coordinate : 0
     }));
 }
+let mockId = '';
+/**
+ * Имитирует ручной ввод Id в конфигурации раздела.
+ * @returns {object} Параметры карточки с тестовым идентификатором.
+ */
+model.usrGetTabsPageConfig = function() {
+    return { ...definition.methods.usrGetTabsPageConfig(), primaryColumnValue: mockId };
+};
 model.onRender();
+assert.equal(tabsLoads, 0, 'До подстановки Id модуль не загружается');
+mockId = fakeWindow.BPMSoft.GUID_EMPTY;
+model.onRender();
+assert.equal(tabsLoads, 0);
+mockId = accountId;
+const panel = bottom;
+bottom = null;
+model.onRender();
+assert.equal(tabsLoads, 0, 'Нет контейнера для загрузки');
+bottom = panel;
+model.onSectionModeChanged();
+flush();
+assert.equal(tabsLoads, 1);
 assert.equal(root.style.height, '646px');
 assert.ok(host.classList.contains('usr-cartography-host'));
 const firstMap = activeMap;
@@ -287,8 +348,10 @@ flush();
 assert.equal(horizontal['aria-valuenow'], '25');
 assert.equal(splitter['aria-valuenow'], '60');
 cardVisible = true;
+assert.equal(tabsLoads, 1);
 events.get('change:IsCardVisible').forEach(callback => callback());
 flush();
+assert.equal(tabsModule, null);
 assert.ok(root.classList.contains('usr-cartography-workspace--suspended'));
 assert.equal(root.style.height, undefined);
 assert.equal(splitter.captured, undefined);
@@ -302,6 +365,7 @@ assert.equal(firstMap.refreshes, beforeReturn);
 cardVisible = false;
 model.onSectionModeChanged();
 flush();
+assert.equal(tabsLoads, 2);
 assert.equal(root.style.height, '398px');
 assert.equal(activeMap, firstMap);
 assert.ok(firstMap.refreshes > beforeReturn);
@@ -338,6 +402,7 @@ assert.equal(activeMap, null);
 assert.equal(root.style.height, '398px');
 hasWorkspace = false;
 model.onRender();
+assert.equal(tabsModule, null);
 assert.equal(listeners.get('resize').size, 0);
 assert.equal(events.get('change:IsCardVisible').size, 0);
 assert.equal(activeObservers, 0);
@@ -362,6 +427,7 @@ assert.ok(right.classList.contains('usr-cartography-second-hidden'));
 model.onSectionModeChanged();
 assert.equal(frames.size, 1);
 model.destroy();
+assert.equal(tabsModule, null);
 for (const bar of [splitter, horizontal]) {
     assert.equal(bar.captured, undefined);
     const grid = bar.parentElement;
@@ -389,5 +455,6 @@ console.log(JSON.stringify({
     splitterLifecycle: 'passed',
     rerenderAndCleanup: 'passed',
     missingContainers: 'passed',
+    pageTabsLifecycle: 'passed with a sandbox test double',
     mapLifecycle: 'passed with a test double'
 }, null, 2));

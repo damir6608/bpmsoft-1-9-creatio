@@ -3,7 +3,8 @@
  * Сначала прочитайте README.md, особенно проверку иерархии контейнеров.
  * Это исходный код для IDE конфигурации, не импортируемый пакет BPMSoft.
  */
-define("CartographyService", ["UsrCartographyLayout", "css!UsrCartographyThreePaneStyles"], function(UsrCartographyLayout) {
+define("CartographyService", ["UsrCartographyLayout", "ConfigurationEnums", "css!UsrCartographyThreePaneStyles"],
+function(UsrCartographyLayout, ConfigurationEnums) {
     "use strict";
 
     var platform = window.BPMSoft || window.Terrasoft;
@@ -36,6 +37,55 @@ define("CartographyService", ["UsrCartographyLayout", "css!UsrCartographyThreePa
              */
             usrGetTrackerMap: function() {
                 return this._usrLayout && this._usrLayout.map || null;
+            },
+
+            /**
+             * Задаёт страницу и запись для панели под картой.
+             * @returns {Object} Параметры CardModuleV2 со схемой страницы schemaName, объектом
+             * entitySchemaName и GUID записи primaryColumnValue. Пустая строка отключает загрузку.
+             */
+            usrGetTabsPageConfig: function() {
+                return {
+                    schemaName: "UsrCartographyAccountTabsPage",
+                    entitySchemaName: "Account",
+                    primaryColumnValue: "", // Вставьте сюда Id существующего контрагента.
+                    operation: ConfigurationEnums.CardStateV2.EDIT,
+                    isSchemaConfigInitialized: true,
+                    useHistoryState: false,
+                    isSeparateMode: true
+                };
+            },
+
+            /**
+             * Загружает карточку в нижнюю панель без перехода по адресу раздела.
+             * @param {string} renderTo DOM-идентификатор отрисованной нижней панели.
+             */
+            usrLoadPageTabs: function(renderTo) {
+                if (!renderTo || this._usrTabsModule) {
+                    return;
+                }
+                var page = this.usrGetTabsPageConfig();
+                if (!page.primaryColumnValue || page.primaryColumnValue === window.BPMSoft.GUID_EMPTY) {
+                    return;
+                }
+                var config = {
+                    id: this.sandbox.id + "_UsrCartographyPageTabs",
+                    renderTo: renderTo,
+                    keepAlive: false,
+                    instanceConfig: page
+                };
+                // В готовом разделе передайте эти два аргумента через свою обёртку loadModule.
+                this.sandbox.loadModule("CardModuleV2", config);
+                this._usrTabsModule = config;
+            },
+
+            /** Выгружает вложенную карточку вместе с её моделью и деталями. */
+            usrUnloadPageTabs: function() {
+                var config = this._usrTabsModule;
+                if (config) {
+                    this._usrTabsModule = null;
+                    this.sandbox.unloadModule(config.id, config.renderTo, false);
+                }
             },
 
             /** @inheritdoc */
