@@ -159,6 +159,7 @@ async function usrCheckLayout() {
         const extended = page.locator('#ExtendedFiltersContainer');
         const folders = page.locator('#FoldersContainer');
         const quick = page.locator('#QuickFilterViewContainer');
+        const views = page.locator('#DataViewsContainer');
         const firstRow = page.locator('#DataGrid .row').first();
         assert.deepEqual(await registry.evaluate(node => Array.from(node.children, child => child.id)),
             ['QuickFilterViewContainer', 'LeftSectionContainer', 'DataViewsContainer']);
@@ -180,6 +181,28 @@ async function usrCheckLayout() {
                 editor.innerHTML = editor.hidden ? '' : '<div id="ExtendedFilterContainer">' +
                     '<div class="conditions" style="height:100px">Условия</div><button>Применить</button></div>';
             }, mode);
+        }
+
+        /**
+         * Проверяет две колонки под быстрыми фильтрами до прокрутки реестра.
+         * @param {import('playwright').Locator} content Видимое содержимое панели фильтров или групп.
+         * @returns {Promise<void>} Завершение проверки расположения и доступной ширины записей.
+         */
+        async function usrCheckSidebar(content) {
+            const bar = await quick.boundingBox();
+            const panel = await sidebar.boundingBox();
+            const filter = await content.boundingBox();
+            const data = await views.boundingBox();
+            const row = await firstRow.boundingBox();
+            assert.equal(panel.x, bar.x);
+            assert.equal(panel.y, bar.y + bar.height);
+            assert.equal(data.y, panel.y);
+            assert.equal(row.y, data.y);
+            assert.ok(Math.abs(panel.width - Math.min(380, bar.width * 0.45)) <= 1);
+            assert.ok(Math.abs(panel.x + panel.width - data.x) <= 1);
+            assert.ok(Math.abs(data.x + data.width - (bar.x + bar.width)) <= 1);
+            assert.ok(filter.x >= panel.x && filter.x + filter.width <= data.x);
+            assert.ok(row.x >= data.x && row.width > 0);
         }
         assert.equal(await map.count(), 1);
         assert.equal(await page.getByRole('separator').count(), 2);
@@ -243,6 +266,7 @@ async function usrCheckLayout() {
             assert.ok(dimensions.pageHeight <= height && dimensions.pageWidth <= width);
             assert.ok(left.scroll > left.client && lower.scroll > lower.client);
             const initial = await firstRow.boundingBox();
+            assert.equal(initial.width, (await quick.boundingBox()).width);
             for (const mode of ['extended', 'folders', 'extended', 'quick']) {
                 await usrShowFilters(mode);
                 assert.deepEqual(await root.boundingBox(), { x: area.x, y: area.y, width: area.width, height: area.height });
@@ -255,12 +279,9 @@ async function usrCheckLayout() {
                     assert.deepEqual(row, initial);
                     continue;
                 }
-                const filter = await (mode === 'extended' ? extended : folders).boundingBox();
-                const bar = await quick.boundingBox();
-                assert.ok(filter.y >= bar.y + bar.height && filter.y + filter.height <= row.y);
-                assert.ok(filter.x >= left.x && filter.x + filter.width <= left.right);
+                await usrCheckSidebar(mode === 'extended' ? extended : folders);
                 if (mode === 'extended') {
-                    assert.deepEqual(await extended.locator('#ExtendedFilterContainer').boundingBox(), filter);
+                    assert.deepEqual(await extended.locator('#ExtendedFilterContainer').boundingBox(), await extended.boundingBox());
                 }
                 assert.ok(row.y + row.height <= left.bottom);
             }
@@ -269,18 +290,19 @@ async function usrCheckLayout() {
         // При большом числе условий кнопка доступна прокруткой панели, а первая запись остаётся видна.
         await usrShowFilters('extended');
         await extended.locator('.conditions').evaluate(node => { node.style.height = '1200px'; });
-        const first = await firstRow.boundingBox();
+        await usrCheckSidebar(extended);
         const panel = await sidebar.boundingBox();
         const left = await registry.boundingBox();
-        assert.ok(panel.width <= left.width && panel.y + panel.height <= first.y);
-        assert.ok(first.y + first.height <= left.y + left.height);
+        assert.ok(panel.y + panel.height <= left.y + left.height);
         await extended.getByRole('button', { name: 'Применить' }).click();
         assert.ok(await sidebar.evaluate(node => node.scrollTop > 0));
         assert.equal(await registry.evaluate(node => node.scrollTop), 0);
-        await usrShowFilters('quick');
-        await registry.hover();
+        await firstRow.hover();
         await page.mouse.wheel(0, 600);
-        await page.waitForFunction(() => document.getElementById('UsrCartographyRegistry').scrollTop > 0);
+        await page.waitForFunction(() => document.getElementById('UsrCartographyRegistry').scrollTop >= 500);
+        assert.equal((await sidebar.boundingBox()).y, left.y);
+        assert.ok((await firstRow.boundingBox()).y < left.y);
+        await usrShowFilters('quick');
         const leftScroll = await registry.evaluate(node => node.scrollTop);
         assert.equal(await bottom.evaluate(node => node.scrollTop), 0);
         await bottom.hover();
@@ -336,7 +358,10 @@ async function usrCheckLayout() {
             await usrWaitForShare(splitter, share);
         }
 
+        await registry.evaluate(node => { node.scrollTop = 0; });
+        await usrShowFilters('extended');
         await usrDragSplitter(vertical, 0.6);
+        await usrCheckSidebar(extended);
         await usrDragSplitter(horizontal, 0.4);
         await usrDragSplitter(horizontal, 1);
         await bottom.waitFor({ state: 'hidden' });
@@ -370,7 +395,9 @@ async function usrCheckLayout() {
             await page.setViewportSize({ width, height });
             await usrWaitForShare(vertical, 0.6);
             await usrWaitForShare(horizontal, 0.4);
+            await usrCheckSidebar(extended);
         }
+        await usrShowFilters('quick');
         await vertical.press('Home');
         await usrWaitForShare(vertical, 0);
         await vertical.click();
