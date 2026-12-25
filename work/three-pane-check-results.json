@@ -41,6 +41,7 @@
   "independentScroll": "passed",
   "modeSwitch": "passed",
   "pageTabsDiff": "passed on a synthetic page",
+  "embeddedPageHeader": "passed with simulated BasePageV2 methods",
   "splitters": "passed",
   "collapseAndRestore": "passed",
   "keyboard": "passed",

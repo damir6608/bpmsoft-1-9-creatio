@@ -39,7 +39,8 @@ async function usrCheckLayout() {
             .display-none { display: none; }
             .schema-wrap { height: 100vh; overflow: hidden; }
             #DataGrid .row { height: 30px; border-bottom: 1px solid #ddd; }
-        </style><header>Оболочка приложения</header><main><div id="SectionContainer"></div></main>
+        </style><header id="mainHeaderContainer"><span>Картография</span><span></span></header>
+        <main><div id="SectionContainer"></div></main>
         <aside hidden><div id="OtherGridUtilsContainerContainer"></div></aside>`);
         await page.addStyleTag({ content: styles });
         await page.evaluate(() => {
@@ -143,11 +144,33 @@ async function usrCheckLayout() {
             window.modelEvents = {};
             window.modelValues = { IsCardVisible: false };
             window.tabsLoads = 0;
+            // Имитируем два независимых сообщения BasePageV2 в общий заголовок.
+            const header = document.getElementById('mainHeaderContainer');
+            const accountPage = {
+                /** Имитирует обработку InitDataViews при открытии полной карточки. */
+                initHeader() {
+                    header.firstElementChild.textContent = 'Контрагенты';
+                },
+                /**
+                 * Имитирует UpdatePageHeaderCaption после загрузки или изменения записи.
+                 * @param {string} [changedColumnName] Имя изменённой колонки.
+                 */
+                updatePageHeaderCaption(changedColumnName) {
+                    if (!changedColumnName || changedColumnName === 'Name') {
+                        header.lastElementChild.textContent = this.name;
+                    }
+                },
+                /** Имитирует очистку заголовка записи при уничтожении полной карточки. */
+                clearPageHeaderCaption() {
+                    header.lastElementChild.textContent = '';
+                }
+            };
+            window.fullPage = Object.assign(Object.create(accountPage), { name: 'Обычная запись' });
             window.model = Object.assign({
                 sandbox: {
                     id: 'TestSection',
                     /**
-                     * Применяет diff дочерней страницы к имитации иерархии AccountPageV2.
+                     * Имитирует инициализацию заголовков и применяет diff к дереву AccountPageV2.
                      * @param {string} name Имя модуля карточки.
                      * @param {object} config Контейнер renderTo и конфигурация записи instanceConfig.
                      */
@@ -184,14 +207,20 @@ async function usrCheckLayout() {
                             throw new Error('Ветка вкладок потеряна или у страницы несколько корневых элементов');
                         }
                         host.appendChild(shell);
+                        this.tabsPage = Object.assign(Object.create(accountPage), tabsDefinition.methods,
+                            { name: 'Вложенная запись' });
+                        this.tabsPage.initHeader();
+                        this.tabsPage.updatePageHeaderCaption();
                         window.tabsLoads++;
                     },
                     /**
-                     * Убирает представление карточки из нижней панели.
+                     * Вызывает очистку заголовка и убирает представление из нижней панели.
                      * @param {string} id Идентификатор модуля.
                      * @param {string} renderTo DOM-идентификатор контейнера.
                      */
                     unloadModule(id, renderTo) {
+                        this.tabsPage.clearPageHeaderCaption();
+                        this.tabsPage = null;
                         document.getElementById(renderTo).replaceChildren();
                     }
                 },
@@ -219,6 +248,15 @@ async function usrCheckLayout() {
         const map = page.locator('#UsrCartographyTopContent > #UsrCartographyMapHost');
         const bottom = page.locator('#UsrCartographyBottomContent');
         const detail = bottom.locator('.usr-cartography-tabs-root > #TabsContainer > #Tabs > #TestDetail');
+        const captions = page.locator('#mainHeaderContainer > span');
+        assert.deepEqual(await captions.allTextContents(), ['Картография', '']);
+        await page.evaluate(() => {
+            const embedded = window.model.sandbox.tabsPage;
+            embedded.name = 'Изменённая запись';
+            embedded.updatePageHeaderCaption('Name');
+            embedded.initHeader();
+        });
+        assert.deepEqual(await captions.allTextContents(), ['Картография', '']);
         assert.ok(await detail.isVisible());
         assert.equal(await bottom.locator('#CardContentWrapper, #HeaderContainer, #LeftModulesContainer').count(), 0);
         assert.equal(await bottom.locator('.schema-wrap').evaluate(node => node.clientHeight), 1800);
@@ -540,6 +578,8 @@ async function usrCheckLayout() {
         await usrWaitForShare(horizontal, 0.4);
         assert.equal(await page.evaluate(() => window.tabsLoads), 1);
         await page.evaluate(() => {
+            window.fullPage.initHeader();
+            window.fullPage.updatePageHeaderCaption();
             window.modelValues.IsCardVisible = true;
             window.model.onSectionModeChanged();
         });
@@ -547,8 +587,11 @@ async function usrCheckLayout() {
         await vertical.waitFor({ state: 'hidden' });
         await horizontal.waitFor({ state: 'hidden' });
         assert.equal(await detail.count(), 0);
+        assert.deepEqual(await captions.allTextContents(), ['Контрагенты', 'Обычная запись']);
         assert.ok(await registry.isVisible());
         await page.evaluate(() => {
+            window.fullPage.clearPageHeaderCaption();
+            document.getElementById('mainHeaderContainer').firstElementChild.textContent = 'Картография';
             window.modelValues.IsCardVisible = false;
             window.model.onSectionModeChanged();
         });
@@ -556,6 +599,7 @@ async function usrCheckLayout() {
         await usrWaitForShare(horizontal, 0.4);
         assert.ok(await detail.isVisible());
         assert.equal(await page.evaluate(() => window.tabsLoads), 2);
+        assert.deepEqual(await captions.allTextContents(), ['Картография', '']);
         await usrDragSplitter(vertical, 0.6);
         for (const [width, height] of [[1366, 768], [720, 520]]) {
             await page.setViewportSize({ width, height });
@@ -594,6 +638,7 @@ async function usrCheckLayout() {
             syntax: 'passed', syntheticLayout: results, filterPanelLayout: 'passed', gridUtilsOverlap: 'passed',
             sectionIsolation: 'passed', diagnostics: 'passed',
             independentScroll: 'passed', modeSwitch: 'passed', pageTabsDiff: 'passed on a synthetic page',
+            embeddedPageHeader: 'passed with simulated BasePageV2 methods',
             splitters: 'passed', collapseAndRestore: 'passed', keyboard: 'passed', resize: 'passed', cleanup: 'passed',
             limitations: 'Synthetic DOM with map and sandbox test doubles. Does not cover the BPMSoft runtime, actual inherited schemas, filters or record loading.'
         };

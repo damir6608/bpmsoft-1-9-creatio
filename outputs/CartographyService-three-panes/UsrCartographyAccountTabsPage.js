@@ -11,6 +11,18 @@ define("UsrCartographyAccountTabsPage", [], function() {
         modules: /**SCHEMA_MODULES*/{}/**SCHEMA_MODULES*/,
         businessRules: /**SCHEMA_BUSINESS_RULES*/{}/**SCHEMA_BUSINESS_RULES*/,
         businessRulesMultiplyActions: /**SCHEMA_ANGULAR_BUSINESS_RULES*/{}/**SCHEMA_ANGULAR_BUSINESS_RULES*/,
+        methods: {
+            // Общим заголовком управляет раздел или открытая им штатная карточка.
+            // Вложенная страница пропускает публикации InitDataViews и UpdatePageHeaderCaption.
+            /** @inheritdoc */
+            initHeader: function() {},
+
+            /** @inheritdoc */
+            updatePageHeaderCaption: function(changedColumnName) {},
+
+            /** @inheritdoc */
+            clearPageHeaderCaption: function() {}
+        },
         diff: /**SCHEMA_DIFF*/[
             {
                 "operation": "insert",
