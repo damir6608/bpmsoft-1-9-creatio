@@ -130,6 +130,7 @@ function(UsrCartographyLayout, ConfigurationEnums) {
                 "name": "UsrCartographyToggleMapButton",
                 "parentName": "SeparateModeActionButtonsRightContainer",
                 "propertyName": "items",
+                "index": 0,
                 "values": {
                     "itemType": window.BPMSoft.ViewItemType.BUTTON,
                     "caption": { "bindTo": "UsrMapToggleCaption" },

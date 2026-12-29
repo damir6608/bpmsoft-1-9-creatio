@@ -89,7 +89,7 @@ async function usrCheckLayout() {
                 SeparateModeActionButtonsRightContainer: {
                     name: 'SeparateModeActionButtonsRightContainer', values: {},
                     items: [{ name: 'SeparateModeViewOptionsButton',
-                        values: { itemType: BPMSoft.ViewItemType.BUTTON, caption: 'Вид' }, items: [] }]
+                        values: { id: 'ViewOptionButtonButton', itemType: BPMSoft.ViewItemType.BUTTON, caption: 'Вид' }, items: [] }]
                 },
                 SectionContainer: { name: 'SectionContainer', values: {}, items: [] },
                 LeftSectionContainer: {
@@ -299,8 +299,9 @@ async function usrCheckLayout() {
         const bottom = page.locator('#UsrCartographyBottomContent');
         const actions = page.locator('#ActionsButtonContainer');
         const toggleMap = actions.locator('#UsrCartographyToggleMapButton');
+        const viewOptions = actions.locator('#ViewOptionButtonButton');
         assert.deepEqual(await actions.getByRole('button').allTextContents(),
-            ['Добавить', 'Действия', 'Вид', 'Расширить карту']);
+            ['Добавить', 'Действия', 'Расширить карту', 'Вид']);
         const detail = bottom.locator('.usr-cartography-tabs-root > #TabsContainer > #Tabs > #TestDetail');
         const captions = page.locator('#mainHeaderContainer > span');
         assert.deepEqual(await captions.allTextContents(), ['Картография', '']);
@@ -393,6 +394,22 @@ async function usrCheckLayout() {
             assert.ok(filter.x >= panel.x && filter.x + filter.width <= data.x);
             assert.ok(row.x >= data.x && row.width > 0);
         }
+        /**
+         * Проверяет положение кнопки карты слева от крайней правой кнопки «Вид» в обеих раскладках панели.
+         * @returns {Promise<void>} Завершение проверки расположения кнопок в браузере.
+         */
+        async function usrCheckActionButtons() {
+            for (const inline of [true, false]) {
+                await actions.evaluate((node, useFloat) => node.classList.toggle('inline', useFloat), inline);
+                const bar = await actions.boundingBox();
+                const button = await toggleMap.boundingBox();
+                const view = await viewOptions.boundingBox();
+                assert.equal(view.x + view.width, bar.x + bar.width);
+                assert.equal(button.y, view.y);
+                assert.equal(view.x - (button.x + button.width), 8);
+            }
+        }
+
         assert.equal(await map.count(), 1);
         assert.equal(await page.getByRole('separator').count(), 2);
         assert.equal(await vertical.getAttribute('aria-orientation'), 'vertical');
@@ -453,14 +470,7 @@ async function usrCheckLayout() {
                 assert.ok(Math.abs(host[edge] - top[edge]) <= 1, edge);
             }
             assert.ok(dimensions.pageHeight <= height && dimensions.pageWidth <= width);
-            for (const inline of [true, false]) {
-                await actions.evaluate((node, useFloat) => node.classList.toggle('inline', useFloat), inline);
-                const button = await toggleMap.boundingBox();
-                const view = await actions.getByRole('button', { name: 'Вид' }).boundingBox();
-                assert.equal(button.x + button.width, area.right);
-                assert.equal(button.y, view.y);
-                assert.ok(button.x > view.x + view.width);
-            }
+            await usrCheckActionButtons();
             assert.ok(left.scroll > left.client && lower.scroll > lower.client);
             const initial = await firstRow.boundingBox();
             assert.equal(initial.width, (await quick.boundingBox()).width);
@@ -631,6 +641,7 @@ async function usrCheckLayout() {
         await usrWaitForShare(vertical, 0);
         await usrWaitForShare(horizontal, 1);
         assert.equal(await toggleMap.innerText(), 'Вернуть панели');
+        await usrCheckActionButtons();
         assert.ok(await registry.isHidden() && await bottom.isHidden());
         assert.equal(await detail.count(), 1);
         const expandedMap = await map.boundingBox();
