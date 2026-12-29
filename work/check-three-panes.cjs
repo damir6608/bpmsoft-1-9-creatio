@@ -11,7 +11,7 @@ for (const file of fs.readdirSync(directory).filter(file => file.endsWith('.js')
 const styles = fs.readFileSync(path.join(directory, 'UsrCartographyThreePaneStyles.less'), 'utf8');
 
 /**
- * Проверяет раскладку раздела, встраивание вкладок, доступность фильтра и изоляцию стилей на имитации контейнеров.
+ * Проверяет раскладку раздела, кнопку карты, встраивание вкладок, фильтры и изоляцию стилей на имитации контейнеров.
  * @returns {Promise<void>} Завершение проверок в Edge.
  */
 async function usrCheckLayout() {
@@ -24,7 +24,13 @@ async function usrCheckLayout() {
         // Боковая панель занимает место в строке, а её содержимое привязано к окну.
         await page.setContent(`<!doctype html><style>
             body { margin: 0; font: 14px Arial; }
-            header { height: 80px; }
+            .section-header { height: 80px; }
+            #ActionsButtonContainer { margin: 8px 16px 0; }
+            #SeparateModeActionButtonsContainer { display: flex; justify-content: space-between; }
+            #SeparateModeActionButtonsRightContainer { display: flex; }
+            #ActionsButtonContainer.inline #SeparateModeActionButtonsContainer { display: flow-root; }
+            #ActionsButtonContainer.inline #SeparateModeActionButtonsLeftContainer { float: left; }
+            #ActionsButtonContainer.inline #SeparateModeActionButtonsRightContainer { display: block; float: right; }
             main { margin: 0 16px; }
             #SectionContainer { display: flex; }
             #SectionContainer.with-toolbar { display: block; }
@@ -39,12 +45,22 @@ async function usrCheckLayout() {
             .display-none { display: none; }
             .schema-wrap { height: 100vh; overflow: hidden; }
             #DataGrid .row { height: 30px; border-bottom: 1px solid #ddd; }
-        </style><header id="mainHeaderContainer"><span>Картография</span><span></span></header>
+        </style><div class="section-header">
+            <header id="mainHeaderContainer"><span>Картография</span><span></span></header>
+            <div id="ActionsButtonContainer"><div id="SeparateModeActionButtonsContainer">
+                <div id="SeparateModeActionButtonsLeftContainer"><button>Добавить</button><button>Действия</button></div>
+                <div id="SeparateModeActionButtonsRightContainer"></div>
+            </div></div>
+        </div>
         <main><div id="SectionContainer"></div></main>
         <aside hidden><div id="OtherGridUtilsContainerContainer"></div></aside>`);
         await page.addStyleTag({ content: styles });
         await page.evaluate(() => {
-            window.BPMSoft = { ViewItemType: { CONTAINER: 7 } };
+            window.BPMSoft = {
+                ViewItemType: { CONTAINER: 7, BUTTON: 5 },
+                DataValueType: { TEXT: 1 },
+                ViewModelColumnType: { VIRTUAL_COLUMN: 2 }
+            };
             class UsrCartographyMap {
                 /** Имитирует обновление карты при проверке размеров её контейнера. */
                 usrRefresh() {}
@@ -70,6 +86,11 @@ async function usrCheckLayout() {
         }
         await page.evaluate(() => {
             const nodes = {
+                SeparateModeActionButtonsRightContainer: {
+                    name: 'SeparateModeActionButtonsRightContainer', values: {},
+                    items: [{ name: 'SeparateModeViewOptionsButton',
+                        values: { itemType: BPMSoft.ViewItemType.BUTTON, caption: 'Вид' }, items: [] }]
+                },
                 SectionContainer: { name: 'SectionContainer', values: {}, items: [] },
                 LeftSectionContainer: {
                     name: 'LeftSectionContainer', values: { wrapClass: ['left-section-container', 'display-none'] }, items: []
@@ -109,16 +130,35 @@ async function usrCheckLayout() {
                     Object.assign(nodes[operation.name].values, operation.values);
                 }
             }
+            window.modelValues = { IsCardVisible: false };
+            const captions = {};
+            for (const [name, attribute] of Object.entries(sectionDefinition.attributes)) {
+                modelValues[name] = attribute.value;
+            }
             /**
              * Строит DOM-дерево из результата применения операций diff.
              * @param {object} node Описание узла с именем name, настройками values и потомками items.
              * @returns {HTMLElement} Корневой элемент отрисованного поддерева.
              */
             const render = node => {
-                const element = document.createElement('div');
+                const button = node.values.itemType === BPMSoft.ViewItemType.BUTTON;
+                const element = document.createElement(button ? 'button' : 'div');
                 element.id = node.values.id || node.name;
-                element.className = (node.values.wrapClass || []).join(' ');
+                element.className = (node.values.wrapClass || node.values.classes?.wrapperClass || []).join(' ');
                 element.dataset.itemMarker = node.name;
+                if (button) {
+                    const caption = node.values.caption;
+                    if (caption.bindTo) {
+                        captions[caption.bindTo] = element;
+                        element.textContent = modelValues[caption.bindTo];
+                    } else {
+                        element.textContent = caption;
+                    }
+                    if (node.values.click) {
+                        /** Вызывает привязанный в diff обработчик в контексте раздела. */
+                        element.onclick = () => window.model[node.values.click.bindTo]();
+                    }
+                }
                 if (node.name === 'QuickFilterViewContainer') {
                     element.innerHTML = '<div id="GridUtilsContainerContainer">' +
                         '<div style="height:90px">Быстрые фильтры</div></div>';
@@ -140,9 +180,10 @@ async function usrCheckLayout() {
                 node.items.forEach(child => element.appendChild(render(child)));
                 return element;
             };
-            document.getElementById('SectionContainer').replaceWith(render(nodes.SectionContainer));
+            for (const name of ['SectionContainer', 'SeparateModeActionButtonsRightContainer']) {
+                document.getElementById(name).replaceWith(render(nodes[name]));
+            }
             window.modelEvents = {};
-            window.modelValues = { IsCardVisible: false };
             window.tabsLoads = 0;
             // Имитируем два независимых сообщения BasePageV2 в общий заголовок.
             const header = document.getElementById('mainHeaderContainer');
@@ -226,6 +267,15 @@ async function usrCheckLayout() {
                 },
                 callParent() {},
                 get(name) { return window.modelValues[name]; },
+                /**
+                 * Обновляет привязанную к атрибуту подпись в имитации представления.
+                 * @param {string} name Имя атрибута.
+                 * @param {string} value Новая подпись кнопки.
+                 */
+                set(name, value) {
+                    window.modelValues[name] = value;
+                    if (captions[name]) captions[name].textContent = value;
+                },
                 on(name, callback) { window.modelEvents[name] = callback; },
                 un(name, callback) { if (window.modelEvents[name] === callback) delete window.modelEvents[name]; }
             }, window.sectionDefinition.methods);
@@ -247,6 +297,10 @@ async function usrCheckLayout() {
         const horizontal = page.locator('#UsrCartographyHorizontalSplitter');
         const map = page.locator('#UsrCartographyTopContent > #UsrCartographyMapHost');
         const bottom = page.locator('#UsrCartographyBottomContent');
+        const actions = page.locator('#ActionsButtonContainer');
+        const toggleMap = actions.locator('#UsrCartographyToggleMapButton');
+        assert.deepEqual(await actions.getByRole('button').allTextContents(),
+            ['Добавить', 'Действия', 'Вид', 'Расширить карту']);
         const detail = bottom.locator('.usr-cartography-tabs-root > #TabsContainer > #Tabs > #TestDetail');
         const captions = page.locator('#mainHeaderContainer > span');
         assert.deepEqual(await captions.allTextContents(), ['Картография', '']);
@@ -399,6 +453,14 @@ async function usrCheckLayout() {
                 assert.ok(Math.abs(host[edge] - top[edge]) <= 1, edge);
             }
             assert.ok(dimensions.pageHeight <= height && dimensions.pageWidth <= width);
+            for (const inline of [true, false]) {
+                await actions.evaluate((node, useFloat) => node.classList.toggle('inline', useFloat), inline);
+                const button = await toggleMap.boundingBox();
+                const view = await actions.getByRole('button', { name: 'Вид' }).boundingBox();
+                assert.equal(button.x + button.width, area.right);
+                assert.equal(button.y, view.y);
+                assert.ok(button.x > view.x + view.width);
+            }
             assert.ok(left.scroll > left.client && lower.scroll > lower.client);
             const initial = await firstRow.boundingBox();
             assert.equal(initial.width, (await quick.boundingBox()).width);
@@ -563,9 +625,54 @@ async function usrCheckLayout() {
         await usrDragSplitter(vertical, 0.6);
         await usrCheckSidebar(extended);
         await usrDragSplitter(horizontal, 0.4);
+        // Обе полосы переходят к краям, реестр и вкладки остаются в DOM.
+        const originalMap = await map.boundingBox();
+        await toggleMap.click();
+        await usrWaitForShare(vertical, 0);
+        await usrWaitForShare(horizontal, 1);
+        assert.equal(await toggleMap.innerText(), 'Вернуть панели');
+        assert.ok(await registry.isHidden() && await bottom.isHidden());
+        assert.equal(await detail.count(), 1);
+        const expandedMap = await map.boundingBox();
+        const workspace = await root.boundingBox();
+        assert.equal(expandedMap.width, workspace.width - (await vertical.boundingBox()).width);
+        assert.equal(expandedMap.height, workspace.height - (await horizontal.boundingBox()).height);
+        await toggleMap.click();
+        await usrWaitForShare(vertical, 0.6);
+        await usrWaitForShare(horizontal, 0.4);
+        assert.deepEqual(await map.boundingBox(), originalMap);
+        assert.ok(await extended.isVisible() && await detail.isVisible());
+        assert.equal(await toggleMap.innerText(), 'Расширить карту');
+        // При ручном переходе в тот же режим кнопка также возвращает прежние доли.
+        await vertical.press('Home');
+        await horizontal.press('End');
+        await usrWaitForShare(vertical, 0);
+        await usrWaitForShare(horizontal, 1);
+        assert.equal(await toggleMap.innerText(), 'Вернуть панели');
+        await toggleMap.press('Enter');
+        await usrWaitForShare(vertical, 0.6);
+        await usrWaitForShare(horizontal, 0.4);
         await usrDragSplitter(horizontal, 1);
         await bottom.waitFor({ state: 'hidden' });
+        // Расширение с уже скрытыми вкладками не должно раскрывать их при возврате.
+        await toggleMap.click();
+        await usrWaitForShare(vertical, 0);
+        await page.setViewportSize({ width: 1000, height: 640 });
+        await usrWaitForShare(horizontal, 1);
+        await toggleMap.click();
+        await usrWaitForShare(vertical, 0.6);
+        await usrWaitForShare(horizontal, 1);
+        assert.equal(await toggleMap.innerText(), 'Расширить карту');
+        // Ручной выход из режима карты сбрасывает снимок с ранее скрытыми вкладками.
+        await toggleMap.click();
+        await usrWaitForShare(vertical, 0);
         await horizontal.click();
+        await usrWaitForShare(horizontal, 0.4);
+        assert.equal(await toggleMap.innerText(), 'Расширить карту');
+        await horizontal.press('End');
+        await usrWaitForShare(horizontal, 1);
+        await toggleMap.click();
+        await usrWaitForShare(vertical, 0.6);
         await usrWaitForShare(horizontal, 0.4);
         await usrDragSplitter(horizontal, 0);
         await map.waitFor({ state: 'hidden' });
@@ -639,7 +746,7 @@ async function usrCheckLayout() {
             sectionIsolation: 'passed', diagnostics: 'passed',
             independentScroll: 'passed', modeSwitch: 'passed', pageTabsDiff: 'passed on a synthetic page',
             embeddedPageHeader: 'passed with simulated BasePageV2 methods',
-            splitters: 'passed', collapseAndRestore: 'passed', keyboard: 'passed', resize: 'passed', cleanup: 'passed',
+            splitters: 'passed', mapToggle: 'passed', collapseAndRestore: 'passed', keyboard: 'passed', resize: 'passed', cleanup: 'passed',
             limitations: 'Synthetic DOM with map and sandbox test doubles. Does not cover the BPMSoft runtime, actual inherited schemas, filters or record loading.'
         };
         fs.writeFileSync('work/three-pane-check-results.json', JSON.stringify(report, null, 2));

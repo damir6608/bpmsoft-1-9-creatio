@@ -103,11 +103,16 @@ this.sandbox.loadModule("CardModuleV2", {
 
 ## Управление панелями
 
+- Справа в строке с кнопками «Добавить» и «Действия» нажмите **«Расширить карту»**.
+  Вертикальный разделитель уйдёт влево, горизонтальный вниз. Нажмите **«Вернуть панели»**,
+  чтобы восстановить обе пропорции. Если одна из панелей уже была свёрнута,
+  она останется свёрнутой. Переключение сохраняет экземпляры карты и вкладок.
 - Перетаскивайте вертикальный разделитель влево или вправо, чтобы изменить
   ширину реестра. Горизонтальный разделитель под картой меняет высоту правых панелей.
 - Потяните разделитель до края, чтобы полностью скрыть соседнюю панель.
   У правого края сворачивается вся правая колонка. Чтобы оставить только карту,
-  передвиньте вертикальную полосу влево, горизонтальную вниз.
+  передвиньте вертикальную полосу влево, горизонтальную вниз. Кнопка также сменит
+  подпись на «Вернуть панели» и сможет раскрыть обе панели.
 - Нажмите на оставшуюся у края полосу со стрелкой, чтобы вернуть прежние размеры,
   или перетащите её в новое положение. Двойной щелчок по разделителю между
   открытыми панелями возвращает пропорцию 50/50 только для этой пары.
@@ -159,6 +164,12 @@ ESQ и не формирует адреса тайлов. Файлы `.md` с в
    с привязкой `controlConfig.visible` к `IsExtendedFiltersVisible`.
 4. `DataViewsContainer` — контейнер представлений, внутри которого находится
    `GridDataViewContainer` с `DataGrid`.
+5. На панели действий реестра `SeparateModeActionButtonsContainer` найдите
+   правую группу `SeparateModeActionButtonsRightContainer`. В неё добавляется
+   `UsrCartographyToggleMapButton` после штатных команд. Если в вашей сборке
+   `ActionsButtonContainer` имеет другую структуру, сверьте `parentName` кнопки
+   с метаименем правой группы в унаследованном `diff`. Панель должна оставаться
+   видимой при сворачивании реестра.
 
 В `UsrCartographyRegistry` три операции `move` размещают по порядку быстрые
 фильтры, всю панель `LeftSectionContainer` и представления. Отдельно переносить
@@ -288,7 +299,11 @@ ESQ и не формирует адреса тайлов. Файлы `.md` с в
 - Подключите `UsrCartographyLayout` и `ConfigurationEnums` первыми зависимостями
   и аргументами фабрики. Поставьте `css!UsrCartographyThreePaneStyles`
   последней зависимостью. Имя модуля стилей сохранено для совместимости.
-- Перенесите объявления `platform`, `workspaceId`, `leftId` в фабрику.
+- Перенесите объявления `platform`, `workspaceId`, `leftId`, `expandMapCaption` в фабрику.
+- Для кнопки обновите `UsrCartographyLayout` и LESS модуля `UsrCartographyThreePaneStyles`.
+  В `CartographyService` добавьте атрибут `UsrMapToggleCaption` в `attributes`,
+  методы `usrToggleMap` и `usrUpdateMapButton` в `methods`, вставку
+  `UsrCartographyToggleMapButton` в `diff`. Сам модуль разделителей менять не нужно.
 - Замените старые вставки раскладки в `diff` на блок из файла. Внутри
   `UsrCartographyWorkspace` должны находиться по порядку `UsrCartographyRegistry`,
   `UsrCartographySplitter` и `UsrCartographyRight`. Внутри `UsrCartographyRight`
@@ -428,6 +443,11 @@ if (map) {
 8. В тестовом браузере временно заблокируйте запросы тайлов. Проверьте локальное
    сообщение об ошибке и доступность реестра. Снимите блокировку и нажмите
    «Повторить». Не меняйте общие настройки ради имитации сбоя.
+9. Установите разные пропорции, например 60% для реестра и 40% для высоты карты.
+   Проверьте, что «Расширить карту» находится справа и не перекрывает соседние команды.
+   Нажмите её, измените размер окна, нажмите «Вернуть панели». Убедитесь, что обе
+   пропорции восстановились и содержимое вкладок сохранилось. Повторите с уже
+   свёрнутой нижней панелью.
 
 ## Локальные проверки
 
@@ -453,7 +473,8 @@ $env:NODE_PATH = "$deps/node_modules;$runtime/node_modules"
 Эти тесты не выполняют код `CardModuleV2`, запросы данных и реальный сборщик схем.
 Второй сценарий имитирует переключение быстрых фильтров, расширенных условий
 и групп. Он проверяет размеры и прокрутку панелей, попадание указателя по
-фильтру и разделителям, несколько вариантов вложенности `GridUtilsContainerContainer`
+фильтру и разделителям, положение кнопки и возврат из режима карты,
+несколько вариантов вложенности `GridUtilsContainerContainer`
 и изоляцию стилей от другого раздела.
 Третий компилирует LESS и запускает пользовательские модули вместе с кодом
 из полей `Js` и стилями `Less` выгрузок `BaseMapsModule.md` и `YandexMapsModule.md` в Edge.
@@ -476,6 +497,10 @@ $env:NODE_PATH = "$deps/node_modules;$runtime/node_modules"
 ## Источники для сверки
 
 - [Модель представления BPMSoft 1.9](https://edu.bpmsoft.ru/baza-znaniy/konfiguratsionnye-elementy/model-predstavleniya/?version=1.9) и [клиентские модули](https://edu.bpmsoft.ru/baza-znaniy/konfiguratsionnye-elementy/modul/?version=1.9).
+- [Контейнеры кнопок BPMSoft 1.9](https://edu.bpmsoft.ru/baza-znaniy/knopka/knopka/?version=1.9)
+  и открытые копии [таблицы контейнеров](https://github.com/Barashkin/BPMSoft.EDU/blob/main/baza-znaniy/knopka/knopka.md),
+  [описания кнопки в diff](https://github.com/Barashkin/BPMSoft.EDU/blob/main/baza-znaniy/knopka/svoystvo-diff-obekta-knopki.md)
+  и [атрибутов модели](https://github.com/Barashkin/BPMSoft.EDU/blob/main/baza-znaniy/skhemy/svoystvo-attributes.md).
 - [Объект Sandbox](https://edu.bpmsoft.ru/baza-znaniy/sandbox/obekt-sandbox/?version=1.9),
   [контейнеры страницы записи](https://edu.bpmsoft.ru/baza-znaniy/stranitsi-zapisi/stranitsa-zapisi/?version=1.9)
   и [операции diff](https://edu.bpmsoft.ru/baza-znaniy/skhemy/primer-ispolzovaniya-svoystva-diff/?version=1.9) BPMSoft 1.9.

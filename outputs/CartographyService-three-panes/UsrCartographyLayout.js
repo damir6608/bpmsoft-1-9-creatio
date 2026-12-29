@@ -5,11 +5,12 @@ define("UsrCartographyLayout", ["UsrCartographyMap", "UsrCartographyPaneSplitter
      * Управляет тремя панелями, двумя разделителями и картой в экземпляре раздела.
      * @constructor
      * @param {Object} model Модель раздела с атрибутом IsCardVisible, событиями его изменения
-     * и методами usrLoadPageTabs и usrUnloadPageTabs для управления вложенной карточкой.
+     * и методами usrUpdateMapButton, usrLoadPageTabs и usrUnloadPageTabs для кнопки карты и вкладок.
      */
     function UsrCartographyLayout(model) {
         this.model = model;
         this.frame = null;
+        this.beforeExpand = null;
         this.schedule = this.usrSchedule.bind(this);
         this.refresh = this.usrRefresh.bind(this);
         this.stopDrag = this.usrStopDrag.bind(this);
@@ -49,6 +50,32 @@ define("UsrCartographyLayout", ["UsrCartographyMap", "UsrCartographyPaneSplitter
         }
     };
 
+    /**
+     * Определяет режим карты по фактическому положению разделителей, включая ручное перемещение.
+     * @returns {boolean} Признак одновременного сворачивания реестра и нижней панели.
+     */
+    UsrCartographyLayout.prototype.usrIsMapExpanded = function() {
+        return this.columns.share === 0 && this.rows.share === 1;
+    };
+
+    /** Запоминает обе доли перед расширением карты или восстанавливает их, включая крайние положения. */
+    UsrCartographyLayout.prototype.usrToggleMap = function() {
+        if (!this.root || this.model.get("IsCardVisible") === true) {
+            return;
+        }
+        this.usrStopDrag();
+        if (this.usrIsMapExpanded()) {
+            // При ручном раскрытии карты прежние размеры хранят сами разделители.
+            var previous = this.beforeExpand;
+            this.columns.usrSetShare(previous ? previous.columns : this.columns.restoreShare);
+            this.rows.usrSetShare(previous ? previous.rows : this.rows.restoreShare);
+        } else {
+            this.beforeExpand = { columns: this.columns.share, rows: this.rows.share };
+            this.columns.usrSetShare(0);
+            this.rows.usrSetShare(1);
+        }
+    };
+
     /** Подключает карту и разделители, находит панель вкладок и ожидает запоздавшие узлы. */
     UsrCartographyLayout.prototype.usrAttachChildren = function() {
         if (!this.map) {
@@ -80,6 +107,17 @@ define("UsrCartographyLayout", ["UsrCartographyMap", "UsrCartographyPaneSplitter
         }
     };
 
+    /** Применяет обе доли и отменяет сохранённую раскладку при ручном выходе из режима карты. */
+    UsrCartographyLayout.prototype.usrApplySplitters = function() {
+        this.columns.usrApply();
+        this.rows.usrApply();
+        var expanded = this.usrIsMapExpanded();
+        if (!expanded) {
+            this.beforeExpand = null;
+        }
+        this.model.usrUpdateMapButton(expanded);
+    };
+
     /** Переключает встроенную и штатную карточки и подгоняет панели под видимую часть окна. */
     UsrCartographyLayout.prototype.usrRefresh = function() {
         this.frame = null;
@@ -100,8 +138,7 @@ define("UsrCartographyLayout", ["UsrCartographyMap", "UsrCartographyPaneSplitter
         }
         var bounds = this.root.getBoundingClientRect();
         var height = Math.max(0, Math.floor(window.innerHeight - Math.max(0, bounds.top) - 12));
-        this.columns.usrApply();
-        this.rows.usrApply();
+        this.usrApplySplitters();
         if (this.root.style.height !== height + "px") {
             this.root.style.height = height + "px";
         }

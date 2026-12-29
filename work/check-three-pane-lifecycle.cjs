@@ -142,7 +142,12 @@ let sequence = 0;
 const modules = { UsrCartographyMap, ConfigurationEnums: { CardStateV2: { EDIT: 'edit' } } };
 let activeObservers = 0;
 const fakeWindow = {
-    BPMSoft: { ViewItemType: { CONTAINER: 7 }, GUID_EMPTY: '00000000-0000-0000-0000-000000000000' },
+    BPMSoft: {
+        ViewItemType: { CONTAINER: 7, BUTTON: 5 },
+        DataValueType: { TEXT: 1 },
+        ViewModelColumnType: { VIRTUAL_COLUMN: 2 },
+        GUID_EMPTY: '00000000-0000-0000-0000-000000000000'
+    },
     innerHeight: 768,
     requestAnimationFrame(callback) { frames.set(++sequence, callback); return sequence; },
     cancelAnimationFrame(id) { frames.delete(id); },
@@ -188,6 +193,7 @@ for (const name of ['UsrCartographyPaneSplitter', 'UsrCartographyLayout', 'Carto
 }
 const definition = modules.CartographyService;
 const parents = {
+    UsrCartographyToggleMapButton: 'SeparateModeActionButtonsRightContainer',
     UsrCartographyWorkspace: 'SectionContainer',
     UsrCartographyRegistry: 'UsrCartographyWorkspace',
     UsrCartographySplitter: 'UsrCartographyWorkspace',
@@ -207,6 +213,14 @@ for (const [name, parent] of Object.entries(parents)) {
     assert.equal(matches[0].parentName, parent, name);
     assert.equal(matches[0].propertyName, 'items', name);
 }
+const toggle = definition.diff.find(item => item.name === 'UsrCartographyToggleMapButton').values;
+assert.equal(toggle.itemType, fakeWindow.BPMSoft.ViewItemType.BUTTON);
+const caption = toggle.caption.bindTo;
+const attribute = definition.attributes[caption];
+assert.equal(attribute.type, fakeWindow.BPMSoft.ViewModelColumnType.VIRTUAL_COLUMN);
+assert.equal(attribute.dataValueType, fakeWindow.BPMSoft.DataValueType.TEXT);
+assert.equal(attribute.value, 'Расширить карту');
+const values = { [caption]: attribute.value };
 const mapValues = definition.diff.find(item => item.name === 'UsrCartographyMapHost').values;
 assert.equal(mapValues.id, mapHost.id);
 assert.ok(mapValues.wrapClass.includes('usr-cartography-map'));
@@ -258,11 +272,23 @@ const model = Object.assign({
             tabsModule = null;
         }
     },
-    get: name => name === 'IsCardVisible' ? cardVisible : undefined,
+    /**
+     * Читает состояние штатной карточки или атрибут раздела.
+     * @param {string} name Имя атрибута.
+     * @returns {boolean|string|undefined} Текущее значение атрибута.
+     */
+    get(name) { return name === 'IsCardVisible' ? cardVisible : values[name]; },
+    /**
+     * Записывает подпись кнопки в модель раздела.
+     * @param {string} name Имя атрибута.
+     * @param {string} value Новая подпись.
+     */
+    set(name, value) { values[name] = value; },
     on(name, callback) { if (!events.has(name)) events.set(name, new Set()); events.get(name).add(callback); },
     un(name, callback) { events.get(name)?.delete(callback); },
     callParent() { parentCalls++; }
 }, definition.methods);
+const toggleMap = model[toggle.click.bindTo].bind(model);
 function flush() {
     const pending = Array.from(frames.values());
     frames.clear();
@@ -347,6 +373,26 @@ usrPointer('pointermove', 100, horizontal);
 flush();
 assert.equal(horizontal['aria-valuenow'], '25');
 assert.equal(splitter['aria-valuenow'], '60');
+// Переключение во время захвата завершает перетаскивание, обновляет карту за один кадр и сохраняет вкладки.
+const beforeToggle = firstMap.refreshes;
+const embedded = tabsModule;
+toggleMap();
+assert.equal(horizontal.captured, undefined);
+assert.equal(frames.size, 1);
+flush();
+assert.equal(firstMap.refreshes, beforeToggle + 1);
+assert.equal(model.get(caption), 'Вернуть панели');
+assert.equal(splitter['aria-valuenow'], '0');
+assert.equal(horizontal['aria-valuenow'], '100');
+assert.equal(tabsModule, embedded);
+toggleMap();
+flush();
+assert.equal(model.get(caption), 'Расширить карту');
+assert.equal(splitter['aria-valuenow'], '60');
+assert.equal(horizontal['aria-valuenow'], '25');
+assert.equal(tabsModule, embedded);
+// Возобновляем захват для проверки его сброса при открытии штатной карточки.
+usrPointer('pointerdown', 100, horizontal);
 cardVisible = true;
 assert.equal(tabsLoads, 1);
 events.get('change:IsCardVisible').forEach(callback => callback());
@@ -356,6 +402,7 @@ assert.ok(root.classList.contains('usr-cartography-workspace--suspended'));
 assert.equal(root.style.height, undefined);
 assert.equal(splitter.captured, undefined);
 assert.equal(horizontal.captured, undefined);
+toggleMap();
 usrPointer('pointermove', 400, horizontal);
 assert.equal(frames.size, 0);
 const beforeReturn = firstMap.refreshes;
@@ -382,6 +429,28 @@ model.onRender();
 assert.equal(splitter.captured, undefined);
 assert.equal(splitter['aria-valuenow'], '60');
 assert.equal(horizontal['aria-valuenow'], '25');
+// Прежняя раскладка должна пережить повторный рендер даже с уже скрытой картой.
+horizontal.dispatchEvent(Object.assign(new Event('keydown'), { key: 'Home' }));
+flush();
+toggleMap();
+flush();
+model.onRender();
+assert.equal(model.get(caption), 'Вернуть панели');
+toggleMap();
+flush();
+assert.equal(splitter['aria-valuenow'], '60');
+assert.equal(horizontal['aria-valuenow'], '0');
+usrPointer('pointerdown', 0, horizontal);
+usrPointer('pointerup', 0, horizontal);
+flush();
+assert.equal(horizontal['aria-valuenow'], '25');
+// Два нажатия до ближайшего кадра не должны терять исходные доли.
+toggleMap();
+toggleMap();
+flush();
+assert.equal(model.get(caption), 'Расширить карту');
+assert.equal(splitter['aria-valuenow'], '60');
+assert.equal(horizontal['aria-valuenow'], '25');
 for (const bar of [splitter, horizontal]) {
     assert.equal(getEventListeners(bar, 'pointermove').length, 1);
 }
@@ -402,6 +471,8 @@ assert.equal(activeMap, null);
 assert.equal(root.style.height, '398px');
 hasWorkspace = false;
 model.onRender();
+toggleMap();
+assert.equal(frames.size, 0);
 assert.equal(tabsModule, null);
 assert.equal(listeners.get('resize').size, 0);
 assert.equal(events.get('change:IsCardVisible').size, 0);
@@ -452,6 +523,7 @@ console.log(JSON.stringify({
     amdDefinition: 'passed',
     viewportHeightUpdates: 'passed',
     cardMode: 'passed',
+    mapToggle: 'passed',
     splitterLifecycle: 'passed',
     rerenderAndCleanup: 'passed',
     missingContainers: 'passed',

@@ -10,9 +10,17 @@ function(UsrCartographyLayout, ConfigurationEnums) {
     var platform = window.BPMSoft || window.Terrasoft;
     var workspaceId = "UsrCartographyWorkspace";
     var leftId = "UsrCartographyRegistry";
+    var expandMapCaption = "Расширить карту";
 
     return {
         // entitySchemaName наследуется от существующего раздела.
+        attributes: {
+            "UsrMapToggleCaption": {
+                "dataValueType": window.BPMSoft.DataValueType.TEXT,
+                "type": window.BPMSoft.ViewModelColumnType.VIRTUAL_COLUMN,
+                "value": expandMapCaption
+            }
+        },
         methods: {
             /** @inheritdoc */
             onRender: function() {
@@ -28,6 +36,24 @@ function(UsrCartographyLayout, ConfigurationEnums) {
                 this.callParent(arguments);
                 if (this._usrLayout) {
                     this._usrLayout.usrSchedule();
+                }
+            },
+
+            /** Расширяет карту на всю рабочую область или возвращает прежнюю раскладку панелей. */
+            usrToggleMap: function() {
+                if (this._usrLayout) {
+                    this._usrLayout.usrToggleMap();
+                }
+            },
+
+            /**
+             * Согласует подпись кнопки с положением обоих разделителей.
+             * @param {boolean} expanded Признак того, что в рабочей области видна только карта.
+             */
+            usrUpdateMapButton: function(expanded) {
+                var caption = expanded ? "Вернуть панели" : expandMapCaption;
+                if (this.get("UsrMapToggleCaption") !== caption) {
+                    this.set("UsrMapToggleCaption", caption);
                 }
             },
 
@@ -99,6 +125,18 @@ function(UsrCartographyLayout, ConfigurationEnums) {
         },
 
         diff: /**SCHEMA_DIFF*/[
+            {
+                "operation": "insert",
+                "name": "UsrCartographyToggleMapButton",
+                "parentName": "SeparateModeActionButtonsRightContainer",
+                "propertyName": "items",
+                "values": {
+                    "itemType": window.BPMSoft.ViewItemType.BUTTON,
+                    "caption": { "bindTo": "UsrMapToggleCaption" },
+                    "click": { "bindTo": "usrToggleMap" },
+                    "classes": { "wrapperClass": ["usr-cartography-map-toggle"] }
+                }
+            },
             {
                 "operation": "insert",
                 "name": "UsrCartographyWorkspace",
