@@ -68,6 +68,7 @@ async function usrCheckMap() {
             window.delayed = [];
             window.BPMSoft = {
                 ViewItemType: { CONTAINER: 7, BUTTON: 5 },
+                controls: { ButtonEnums: { style: { TRANSPARENT: 'transparent' } } },
                 DataValueType: { TEXT: 1 },
                 ViewModelColumnType: { VIRTUAL_COLUMN: 2 },
                 /** Оставляет двойной щелчок на карте без запроса геокодера. */

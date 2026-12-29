@@ -11,7 +11,7 @@ for (const file of fs.readdirSync(directory).filter(file => file.endsWith('.js')
 const styles = fs.readFileSync(path.join(directory, 'UsrCartographyThreePaneStyles.less'), 'utf8');
 
 /**
- * Проверяет раскладку раздела, кнопку карты, встраивание вкладок, фильтры и изоляцию стилей на имитации контейнеров.
+ * Проверяет раскладку раздела, кнопки карты и режима отображения, вкладки, фильтры и изоляцию стилей на имитации контейнеров.
  * @returns {Promise<void>} Завершение проверок в Edge.
  */
 async function usrCheckLayout() {
@@ -38,8 +38,9 @@ async function usrCheckLayout() {
             .left-section-container .left-inner-el, [id*="ExtendedFilterContainer"] {
                 position: fixed; top: 80px; left: 16px; width: 380px; height: calc(100vh - 92px);
             }
-            [id$="GridUtilsContainerContainer"] {
+            #GridUtilsContainerContainer, #OtherGridUtilsContainerContainer {
                 position: fixed; top: 80px; left: 0; z-index: 10; width: 100vw; min-width: 760px; height: 100vh;
+                display: flex; flex-wrap: wrap; justify-content: space-between; min-height: 90px;
                 background: white;
             }
             .display-none { display: none; }
@@ -58,6 +59,7 @@ async function usrCheckLayout() {
         await page.evaluate(() => {
             window.BPMSoft = {
                 ViewItemType: { CONTAINER: 7, BUTTON: 5 },
+                controls: { ButtonEnums: { style: { TRANSPARENT: 'transparent' } } },
                 DataValueType: { TEXT: 1 },
                 ViewModelColumnType: { VIRTUAL_COLUMN: 2 }
             };
@@ -106,12 +108,20 @@ async function usrCheckLayout() {
                     }
                 },
                 QuickFilterViewContainer: { name: 'QuickFilterViewContainer', values: {}, items: [] },
+                GridUtilsContainer: { name: 'GridUtilsContainer', values: {}, items: [] },
+                LeftGridUtilsContainer: { name: 'LeftGridUtilsContainer', values: {}, items: [] },
+                RightGridUtilsContainer: {
+                    name: 'RightGridUtilsContainer', values: {},
+                    items: [{ name: 'SortButton', values: { itemType: BPMSoft.ViewItemType.BUTTON, caption: 'Сортировка' }, items: [] }]
+                },
                 DataViewsContainer: { name: 'DataViewsContainer', values: {}, items: [] },
                 GridDataViewContainer: { name: 'GridDataViewContainer', values: {}, items: [] },
                 DataGrid: { name: 'DataGrid', values: {}, items: [] }
             };
             nodes.SectionContainer.items.push(nodes.LeftSectionContainer, nodes.QuickFilterViewContainer, nodes.DataViewsContainer);
             nodes.LeftSectionContainer.items.push(nodes.FoldersContainer, nodes.ExtendedFiltersContainer);
+            nodes.QuickFilterViewContainer.items.push(nodes.GridUtilsContainer);
+            nodes.GridUtilsContainer.items.push(nodes.LeftGridUtilsContainer, nodes.RightGridUtilsContainer);
             nodes.DataViewsContainer.items.push(nodes.GridDataViewContainer);
             nodes.GridDataViewContainer.items.push(nodes.DataGrid);
             for (const operation of window.sectionDefinition.diff) {
@@ -136,7 +146,7 @@ async function usrCheckLayout() {
                 modelValues[name] = attribute.value;
             }
             /**
-             * Строит DOM-дерево из результата применения операций diff.
+             * Строит DOM-дерево по diff и имитирует суффикс Container у панели инструментов и её групп.
              * @param {object} node Описание узла с именем name, настройками values и потомками items.
              * @returns {HTMLElement} Корневой элемент отрисованного поддерева.
              */
@@ -145,7 +155,11 @@ async function usrCheckLayout() {
                 const element = document.createElement(button ? 'button' : 'div');
                 element.id = node.values.id || node.name;
                 element.className = (node.values.wrapClass || node.values.classes?.wrapperClass || []).join(' ');
-                element.dataset.itemMarker = node.name;
+                if (node.name.endsWith('GridUtilsContainer')) {
+                    element.id += 'Container';
+                } else {
+                    element.dataset.itemMarker = node.name;
+                }
                 if (button) {
                     const caption = node.values.caption;
                     if (caption.bindTo) {
@@ -159,9 +173,8 @@ async function usrCheckLayout() {
                         element.onclick = () => window.model[node.values.click.bindTo]();
                     }
                 }
-                if (node.name === 'QuickFilterViewContainer') {
-                    element.innerHTML = '<div id="GridUtilsContainerContainer">' +
-                        '<div style="height:90px">Быстрые фильтры</div></div>';
+                if (node.name === 'GridUtilsContainer') {
+                    element.innerHTML = '<div style="width:100%">Быстрые фильтры</div>';
                 }
                 if (node.name === 'LeftSectionContainer') {
                     element.style.width = '380px';
@@ -324,6 +337,8 @@ async function usrCheckLayout() {
         const folders = page.locator('#FoldersContainer');
         const quick = page.locator('#QuickFilterViewContainer');
         const tools = page.locator('#GridUtilsContainerContainer');
+        const leftTools = tools.locator('#LeftGridUtilsContainerContainer');
+        const rightTools = tools.locator('#RightGridUtilsContainerContainer');
         const views = page.locator('#DataViewsContainer');
         const firstRow = page.locator('#DataGrid .row').first();
         assert.equal(await page.locator('#OtherGridUtilsContainerContainer').evaluate(node => getComputedStyle(node).position),
@@ -471,6 +486,12 @@ async function usrCheckLayout() {
             }
             assert.ok(dimensions.pageHeight <= height && dimensions.pageWidth <= width);
             await usrCheckActionButtons();
+            await usrCheckHitTarget(leftTools.getByRole('button', { name: 'Режим отображения', exact: true }));
+            await usrCheckHitTarget(rightTools.getByRole('button', { name: 'Сортировка', exact: true }));
+            const modeGroup = await leftTools.boundingBox();
+            const sortGroup = await rightTools.boundingBox();
+            assert.equal(modeGroup.y, sortGroup.y);
+            assert.ok(modeGroup.x + modeGroup.width <= sortGroup.x);
             assert.ok(left.scroll > left.client && lower.scroll > lower.client);
             const initial = await firstRow.boundingBox();
             assert.equal(initial.width, (await quick.boundingBox()).width);

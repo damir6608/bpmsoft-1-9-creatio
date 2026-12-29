@@ -144,6 +144,7 @@ let activeObservers = 0;
 const fakeWindow = {
     BPMSoft: {
         ViewItemType: { CONTAINER: 7, BUTTON: 5 },
+        controls: { ButtonEnums: { style: { TRANSPARENT: 'transparent' } } },
         DataValueType: { TEXT: 1 },
         ViewModelColumnType: { VIRTUAL_COLUMN: 2 },
         GUID_EMPTY: '00000000-0000-0000-0000-000000000000'
@@ -193,6 +194,7 @@ for (const name of ['UsrCartographyPaneSplitter', 'UsrCartographyLayout', 'Carto
 }
 const definition = modules.CartographyService;
 const parents = {
+    UsrCartographyDisplayModeButton: 'LeftGridUtilsContainer',
     UsrCartographyToggleMapButton: 'SeparateModeActionButtonsRightContainer',
     UsrCartographyWorkspace: 'SectionContainer',
     UsrCartographyRegistry: 'UsrCartographyWorkspace',
@@ -220,7 +222,15 @@ const attribute = definition.attributes[caption];
 assert.equal(attribute.type, fakeWindow.BPMSoft.ViewModelColumnType.VIRTUAL_COLUMN);
 assert.equal(attribute.dataValueType, fakeWindow.BPMSoft.DataValueType.TEXT);
 assert.equal(attribute.value, 'Расширить карту');
-const values = { [caption]: attribute.value };
+const modeButton = definition.diff.find(item => item.name === 'UsrCartographyDisplayModeButton').values;
+assert.equal(modeButton.itemType, fakeWindow.BPMSoft.ViewItemType.BUTTON);
+assert.equal(modeButton.style, fakeWindow.BPMSoft.controls.ButtonEnums.style.TRANSPARENT);
+const modeCaption = modeButton.caption.bindTo;
+const modeAttribute = definition.attributes[modeCaption];
+assert.equal(modeAttribute.type, fakeWindow.BPMSoft.ViewModelColumnType.VIRTUAL_COLUMN);
+assert.equal(modeAttribute.value, 'Режим отображения');
+assert.deepEqual(Array.from(modeButton.menu.items, item => item.caption), ['Вариант 1', 'Вариант 2']);
+const values = { [caption]: attribute.value, [modeCaption]: modeAttribute.value };
 const mapValues = definition.diff.find(item => item.name === 'UsrCartographyMapHost').values;
 assert.equal(mapValues.id, mapHost.id);
 assert.ok(mapValues.wrapClass.includes('usr-cartography-map'));
@@ -288,6 +298,12 @@ const model = Object.assign({
     un(name, callback) { events.get(name)?.delete(callback); },
     callParent() { parentCalls++; }
 }, definition.methods);
+for (const item of modeButton.menu.items) {
+    assert.equal(item.className, 'BPMSoft.MenuItem');
+    model[item.click.bindTo](item.tag);
+    assert.deepEqual(values, { [caption]: attribute.value, [modeCaption]: item.caption });
+}
+assert.equal(modeAttribute.value, 'Режим отображения');
 const toggleMap = model[toggle.click.bindTo].bind(model);
 function flush() {
     const pending = Array.from(frames.values());
@@ -523,6 +539,7 @@ console.log(JSON.stringify({
     amdDefinition: 'passed',
     viewportHeightUpdates: 'passed',
     cardMode: 'passed',
+    displayModeMenu: 'passed',
     mapToggle: 'passed',
     splitterLifecycle: 'passed',
     rerenderAndCleanup: 'passed',

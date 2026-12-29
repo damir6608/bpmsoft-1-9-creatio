@@ -95,7 +95,7 @@
 
 /* Панель инструментов участвует в расчёте высоты своего родителя.
  * Если она отрисована отдельно от быстрых фильтров, ей отведена своя
- * строка. Вложенная панель остаётся в своём представлении.
+ * строка. У левой и правой групп внутри неё сохраняем штатную ширину.
  */
 .usr-cartography-host > :is(
     #GridUtilsContainerContainer, [data-item-marker="GridUtilsContainer"],
@@ -104,7 +104,7 @@
 .usr-cartography-host .usr-cartography-registry :is(
     #GridUtilsContainerContainer, [data-item-marker="GridUtilsContainer"],
     [id$="GridUtilsContainer"], [id$="GridUtilsContainerContainer"]
-),
+):not([id*="LeftGridUtilsContainer"], [id*="RightGridUtilsContainer"]),
 .usr-cartography-host .usr-cartography-registry > :is(
     [data-item-marker="QuickFilterViewContainer"], [id$="QuickFilterViewContainer"], [id$="QuickFilterViewContainerContainer"]
 ) {

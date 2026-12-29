@@ -11,10 +11,18 @@ function(UsrCartographyLayout, ConfigurationEnums) {
     var workspaceId = "UsrCartographyWorkspace";
     var leftId = "UsrCartographyRegistry";
     var expandMapCaption = "Расширить карту";
+    var displayModeCaption = "Режим отображения";
+    var firstModeCaption = "Вариант 1";
+    var secondModeCaption = "Вариант 2";
 
     return {
         // entitySchemaName наследуется от существующего раздела.
         attributes: {
+            "UsrDisplayModeCaption": {
+                "dataValueType": window.BPMSoft.DataValueType.TEXT,
+                "type": window.BPMSoft.ViewModelColumnType.VIRTUAL_COLUMN,
+                "value": displayModeCaption
+            },
             "UsrMapToggleCaption": {
                 "dataValueType": window.BPMSoft.DataValueType.TEXT,
                 "type": window.BPMSoft.ViewModelColumnType.VIRTUAL_COLUMN,
@@ -37,6 +45,14 @@ function(UsrCartographyLayout, ConfigurationEnums) {
                 if (this._usrLayout) {
                     this._usrLayout.usrSchedule();
                 }
+            },
+
+            /**
+             * Показывает выбранный режим на кнопке без фильтрации записей и маркеров.
+             * @param {string} caption Подпись режима из свойства tag выбранного пункта меню.
+             */
+            usrSelectDisplayMode: function(caption) {
+                this.set("UsrDisplayModeCaption", caption);
             },
 
             /** Расширяет карту на всю рабочую область или возвращает прежнюю раскладку панелей. */
@@ -125,6 +141,34 @@ function(UsrCartographyLayout, ConfigurationEnums) {
         },
 
         diff: /**SCHEMA_DIFF*/[
+            {
+                "operation": "insert",
+                "name": "UsrCartographyDisplayModeButton",
+                "parentName": "LeftGridUtilsContainer",
+                "propertyName": "items",
+                "values": {
+                    "itemType": window.BPMSoft.ViewItemType.BUTTON,
+                    "style": window.BPMSoft.controls.ButtonEnums.style.TRANSPARENT,
+                    "caption": { "bindTo": "UsrDisplayModeCaption" },
+                    "hint": displayModeCaption,
+                    "menu": {
+                        "items": [
+                            {
+                                "className": "BPMSoft.MenuItem",
+                                "caption": firstModeCaption,
+                                "tag": firstModeCaption,
+                                "click": { "bindTo": "usrSelectDisplayMode" }
+                            },
+                            {
+                                "className": "BPMSoft.MenuItem",
+                                "caption": secondModeCaption,
+                                "tag": secondModeCaption,
+                                "click": { "bindTo": "usrSelectDisplayMode" }
+                            }
+                        ]
+                    }
+                }
+            },
             {
                 "operation": "insert",
                 "name": "UsrCartographyToggleMapButton",
