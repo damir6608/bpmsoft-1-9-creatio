@@ -8,7 +8,7 @@
  */
 (function usrDiagnoseLayout() {
     "use strict";
-    var interesting = /SectionContainer|DataViewsContainer|GridDataView|GridUtilsContainer|QuickFilter|Filter.*Container|Folder.*Container/i;
+    const interesting = /SectionContainer|DataViewsContainer|GridDataView|GridUtilsContainer|QuickFilter|Filter.*Container|Folder.*Container/i;
 
     /**
      * Находит перекрывающий элемент по центру верхнего края контейнера.
@@ -20,14 +20,14 @@
         if (!rect.width || !rect.height) {
             return "нет размера";
         }
-        var hit = document.elementFromPoint(rect.left + rect.width / 2, rect.top + Math.min(2, rect.height / 2));
+        const hit = document.elementFromPoint(rect.left + rect.width / 2, rect.top + Math.min(2, rect.height / 2));
         if (!hit) {
             return "вне окна";
         }
         if (element.contains(hit)) {
             return "";
         }
-        var container = hit.closest("[id]");
+        const container = hit.closest("[id]");
         return container ? container.id : hit.tagName;
     }
 
@@ -37,7 +37,7 @@
      * @returns {boolean} Нужно ли добавить элемент в отчёт.
      */
     function usrIsLayoutElement(element) {
-        var pane = /Cartography(Workspace|Registry|Right|TopContent|BottomContent|MapHost|Splitter|HorizontalSplitter)/i;
+        const pane = /Cartography(Workspace|Registry|Right|TopContent|BottomContent|MapHost|Splitter|HorizontalSplitter)/i;
         return pane.test(element.id) || (interesting.test(element.id) && element.getClientRects().length > 0);
     }
 
@@ -47,14 +47,14 @@
      * @returns {Object} Положение, размеры в пикселях и результат проверки верхнего края.
      */
     function usrDescribeElement(element) {
-        var parents = [];
-        var parent = element.parentElement;
+        const parents = [];
+        let parent = element.parentElement;
         while (parent && parent !== document.body && parents.length < 8) {
             parents.push(parent.id || parent.tagName + "." + parent.className);
             parent = parent.parentElement;
         }
-        var style = window.getComputedStyle(element);
-        var rect = element.getBoundingClientRect();
+        const style = window.getComputedStyle(element);
+        const rect = element.getBoundingClientRect();
         return {
             id: element.id,
             marker: element.getAttribute("data-item-marker"),
@@ -70,7 +70,7 @@
         };
     }
 
-    var result = Array.prototype.slice.call(document.querySelectorAll("[id]"))
+    const result = Array.prototype.slice.call(document.querySelectorAll("[id]"))
         .filter(usrIsLayoutElement)
         .map(usrDescribeElement);
     console.table(result);

@@ -1,8 +1,8 @@
 define("UsrCartographyMap", ["UsrCartographyMapProvider", "UsrCartographyTrackers"], function(MapProvider, trackers) {
     "use strict";
 
-    var defaultCenter = [55.753, 37.62];
-    var errors = {
+    const defaultCenter = [55.753, 37.62];
+    const errors = {
         provider: "Проверьте настройки картографического сервиса BPMSoft.",
         module: "Не удалось загрузить модуль карты BPMSoft.",
         tiles: "Не удалось загрузить подложку карты. Проверьте доступность картографического сервиса.",
@@ -44,9 +44,9 @@ define("UsrCartographyMap", ["UsrCartographyMapProvider", "UsrCartographyTracker
 
     /** Готовит экземпляр штатного провайдера и игнорирует ответы от закрытой панели. */
     UsrCartographyMap.prototype.usrLoad = function() {
-        var view = this;
+        const view = this;
         this.notice.textContent = "Загрузка карты…";
-        var provider = this.provider = new MapProvider();
+        const provider = this.provider = new MapProvider();
         this.loading = true;
         this.timer = window.setTimeout(function() {
             view.usrFail("timeout");
@@ -71,8 +71,8 @@ define("UsrCartographyMap", ["UsrCartographyMapProvider", "UsrCartographyTracker
 
     /** Встраивает карту BPMSoft и добавляет к ней независимые слои трекеров и трека. */
     UsrCartographyMap.prototype.usrMount = function() {
-        var leaflet = this.provider.leaflet;
-        var first = this.trackers[0];
+        const leaflet = this.provider.leaflet;
+        const first = this.trackers[0];
         this.canvas = document.createElement("div");
         this.canvas.className = "usr-map-canvas";
         this.canvas.setAttribute("aria-label", "Карта трекеров");
@@ -97,13 +97,13 @@ define("UsrCartographyMap", ["UsrCartographyMapProvider", "UsrCartographyTracker
 
     /** Добавляет выбор трекера и возврат ко всем точкам поверх карты провайдера. */
     UsrCartographyMap.prototype.usrAddControls = function() {
-        var toolbar = this.toolbar = document.createElement("div");
+        const toolbar = this.toolbar = document.createElement("div");
         toolbar.className = "usr-map-toolbar";
         this.select = document.createElement("select");
         this.select.setAttribute("aria-label", "Выбрать трекер");
         this.select.onchange = this.usrSelectTracker.bind(this);
         toolbar.appendChild(this.select);
-        var fit = this.fit = document.createElement("button");
+        const fit = this.fit = document.createElement("button");
         fit.type = "button";
         fit.title = "Показать все трекеры";
         fit.setAttribute("aria-label", fit.title);
@@ -125,10 +125,10 @@ define("UsrCartographyMap", ["UsrCartographyMapProvider", "UsrCartographyTracker
 
     /** Синхронизирует выпадающий список, подписи на карте и границы обзора. */
     UsrCartographyMap.prototype.usrRenderTrackers = function() {
-        var view = this;
+        const view = this;
         this.markers.clearLayers();
         this.select.options.length = 0;
-        var count = this.trackers.length;
+        const count = this.trackers.length;
         this.select.add(new Option(count ? "Все трекеры (" + count + ")" : "Нет трекеров", ""));
         this.select.disabled = !count;
         this.fit.disabled = !count;
@@ -141,7 +141,7 @@ define("UsrCartographyMap", ["UsrCartographyMapProvider", "UsrCartographyTracker
 
     /** Приближает выбранный объект и раскрывает его карточку. */
     UsrCartographyMap.prototype.usrSelectTracker = function() {
-        var marker = this.markers.getLayers()[this.select.selectedIndex - 1];
+        const marker = this.markers.getLayers()[this.select.selectedIndex - 1];
         if (!marker) {
             this.usrShowAll();
             return;
@@ -153,9 +153,9 @@ define("UsrCartographyMap", ["UsrCartographyMapProvider", "UsrCartographyTracker
     /** Показывает все объекты с отступами под метки, инструменты и логотип. */
     UsrCartographyMap.prototype.usrShowAll = function() {
         this.map.closePopup();
-        var bounds = this.markers.getBounds();
+        const bounds = this.markers.getBounds();
         if (bounds.isValid()) {
-            var size = this.map.getSize();
+            const size = this.map.getSize();
             this.map.fitBounds(bounds, {
                 paddingTopLeft: [Math.min(18, size.x * 0.15), Math.min(58, size.y * 0.28)],
                 paddingBottomRight: [Math.min(80, size.x * 0.32), Math.min(44, size.y * 0.22)],
@@ -242,7 +242,7 @@ define("UsrCartographyMap", ["UsrCartographyMapProvider", "UsrCartographyTracker
         }
         this.notice.textContent = Object.prototype.hasOwnProperty.call(errors, code) ?
             errors[code] : "Не удалось открыть карту. Проверьте настройки BPMSoft.";
-        var retry = document.createElement("button");
+        const retry = document.createElement("button");
         retry.type = "button";
         retry.textContent = "Повторить";
         retry.onclick = this.usrRetry.bind(this);

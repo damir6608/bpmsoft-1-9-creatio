@@ -12,7 +12,7 @@ define("UsrCartographyPaneSplitter", [], function() {
         this.vertical = orientation === "vertical";
         this.schedule = schedule;
         this.share = this.restoreShare = 0.5;
-        var stop = this.usrStopDrag.bind(this);
+        const stop = this.usrStopDrag.bind(this);
         this.handlers = {
             pointerdown: this.usrStartDrag.bind(this),
             pointermove: this.usrMoveDrag.bind(this),
@@ -32,7 +32,7 @@ define("UsrCartographyPaneSplitter", [], function() {
         if (this.bar) {
             return;
         }
-        var bar = root.querySelector(".usr-cartography-splitter--" + this.orientation);
+        const bar = root.querySelector(".usr-cartography-splitter--" + this.orientation);
         if (!bar) {
             return;
         }
@@ -45,7 +45,7 @@ define("UsrCartographyPaneSplitter", [], function() {
         bar.setAttribute("aria-controls", this.vertical ? "UsrCartographyRegistry" : "UsrCartographyTopContent");
         bar.setAttribute("aria-valuemin", "0");
         bar.setAttribute("aria-valuemax", "100");
-        for (var name in this.handlers) {
+        for (const name in this.handlers) {
             bar.addEventListener(name, this.handlers[name]);
         }
     };
@@ -55,8 +55,8 @@ define("UsrCartographyPaneSplitter", [], function() {
      * @returns {number} Общая ширина колонок или высота строк в пикселях.
      */
     UsrCartographyPaneSplitter.prototype.usrGetSpace = function() {
-        var bar = this.bar;
-        var parent = this.grid;
+        const bar = this.bar;
+        const parent = this.grid;
         return this.vertical ? parent.clientWidth - bar.offsetWidth : parent.clientHeight - bar.offsetHeight;
     };
 
@@ -69,7 +69,7 @@ define("UsrCartographyPaneSplitter", [], function() {
         if (share === this.share) {
             return;
         }
-        var start = this.drag ? this.drag.share : this.share;
+        const start = this.drag ? this.drag.share : this.share;
         if ((share === 0 || share === 1) && start > 0 && start < 1) {
             this.restoreShare = start;
         }
@@ -79,17 +79,17 @@ define("UsrCartographyPaneSplitter", [], function() {
 
     /** Применяет доли к сетке и исключает свёрнутую панель из навигации клавишей Tab. */
     UsrCartographyPaneSplitter.prototype.usrApply = function() {
-        var bar = this.bar;
-        var share = this.share;
+        const bar = this.bar;
+        const share = this.share;
         if (!bar || share === this.applied) {
             return;
         }
-        var grid = this.grid;
+        const grid = this.grid;
         grid.style.setProperty("--usr-first-share", share + "fr");
         grid.style.setProperty("--usr-second-share", (1 - share) + "fr");
         grid.classList.toggle("usr-cartography-first-hidden", share === 0);
         grid.classList.toggle("usr-cartography-second-hidden", share === 1);
-        var percent = Math.round(share * 100);
+        const percent = Math.round(share * 100);
         bar.setAttribute("aria-valuenow", percent);
         bar.setAttribute("aria-valuetext", percent + "%");
         bar.title = share === 0 || share === 1 ?
@@ -106,7 +106,7 @@ define("UsrCartographyPaneSplitter", [], function() {
         if (event.button !== 0 || !event.isPrimary || this.drag) {
             return;
         }
-        var space = this.usrGetSpace();
+        const space = this.usrGetSpace();
         if (space <= 0) {
             return;
         }
@@ -127,17 +127,17 @@ define("UsrCartographyPaneSplitter", [], function() {
      * @param {PointerEvent} event Перемещение с идентификатором pointerId и координатами clientX, clientY в пикселях.
      */
     UsrCartographyPaneSplitter.prototype.usrMoveDrag = function(event) {
-        var drag = this.drag;
+        const drag = this.drag;
         if (!drag || drag.id !== event.pointerId) {
             return;
         }
-        var delta = (this.vertical ? event.clientX : event.clientY) - drag.origin;
+        const delta = (this.vertical ? event.clientX : event.clientY) - drag.origin;
         if (!drag.moved && Math.abs(delta) < 3) {
             return;
         }
         drag.moved = true;
-        var position = drag.share * drag.space + delta;
-        var snap = Math.min(12, drag.space / 10);
+        const position = drag.share * drag.space + delta;
+        const snap = Math.min(12, drag.space / 10);
         this.usrSetShare(position <= snap ? 0 : position >= drag.space - snap ? 1 : position / drag.space);
     };
 
@@ -146,7 +146,7 @@ define("UsrCartographyPaneSplitter", [], function() {
      * @param {PointerEvent} [event] Событие окончания захвата с полями pointerId и type.
      */
     UsrCartographyPaneSplitter.prototype.usrStopDrag = function(event) {
-        var drag = this.drag;
+        const drag = this.drag;
         if (!drag || (event && event.pointerId !== drag.id)) {
             return;
         }
@@ -165,12 +165,12 @@ define("UsrCartographyPaneSplitter", [], function() {
      * @param {KeyboardEvent} event Нажатие на разделителе с именем клавиши в поле key.
      */
     UsrCartographyPaneSplitter.prototype.usrKeyDown = function(event) {
-        var space = this.usrGetSpace();
+        const space = this.usrGetSpace();
         if (space <= 0 || this.drag) {
             return;
         }
         // Шаги в целых пикселях исключают остаток доли при достижении края.
-        var position = Math.round(this.share * space);
+        let position = Math.round(this.share * space);
         switch (event.key) {
             case this.vertical ? "ArrowLeft" : "ArrowUp": position -= 16; break;
             case this.vertical ? "ArrowRight" : "ArrowDown": position += 16; break;
@@ -195,7 +195,7 @@ define("UsrCartographyPaneSplitter", [], function() {
             return;
         }
         this.usrStopDrag();
-        for (var name in this.handlers) {
+        for (const name in this.handlers) {
             this.bar.removeEventListener(name, this.handlers[name]);
         }
         this.grid.style.removeProperty("--usr-first-share");

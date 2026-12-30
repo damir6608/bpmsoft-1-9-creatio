@@ -353,7 +353,7 @@ ESQ и не формирует адреса тайлов. Файлы `.md` с в
 Пока подложка загружается, экземпляр сохраняет последние переданные данные.
 
 ```javascript
-var map = this.usrGetTrackerMap();
+const map = this.usrGetTrackerMap();
 if (map) {
     map.usrSetTrackers([
         { id: "ТК-01", name: "Фургон", lat: 55.7702, lng: 37.5685,

@@ -34,7 +34,7 @@ define("UsrCartographyLayout", ["UsrCartographyMap", "UsrCartographyPaneSplitter
         this.model.on("change:IsCardVisible", this.schedule, this.model);
         if (window.ResizeObserver) {
             this.observer = new window.ResizeObserver(this.schedule);
-            var ancestor = root;
+            let ancestor = root;
             while (ancestor && ancestor !== document.body) {
                 this.observer.observe(ancestor);
                 ancestor = ancestor.parentElement;
@@ -66,7 +66,7 @@ define("UsrCartographyLayout", ["UsrCartographyMap", "UsrCartographyPaneSplitter
         this.usrStopDrag();
         if (this.usrIsMapExpanded()) {
             // При ручном раскрытии карты прежние размеры хранят сами разделители.
-            var previous = this.beforeExpand;
+            const previous = this.beforeExpand;
             this.columns.usrSetShare(previous ? previous.columns : this.columns.restoreShare);
             this.rows.usrSetShare(previous ? previous.rows : this.rows.restoreShare);
         } else {
@@ -79,7 +79,7 @@ define("UsrCartographyLayout", ["UsrCartographyMap", "UsrCartographyPaneSplitter
     /** Подключает карту и разделители, находит панель вкладок и ожидает запоздавшие узлы. */
     UsrCartographyLayout.prototype.usrAttachChildren = function() {
         if (!this.map) {
-            var mapHost = this.root.querySelector(".usr-cartography-map");
+            const mapHost = this.root.querySelector(".usr-cartography-map");
             if (mapHost) {
                 this.map = new UsrCartographyMap(mapHost);
                 if (this.observer) {
@@ -111,7 +111,7 @@ define("UsrCartographyLayout", ["UsrCartographyMap", "UsrCartographyPaneSplitter
     UsrCartographyLayout.prototype.usrApplySplitters = function() {
         this.columns.usrApply();
         this.rows.usrApply();
-        var expanded = this.usrIsMapExpanded();
+        const expanded = this.usrIsMapExpanded();
         if (!expanded) {
             this.beforeExpand = null;
         }
@@ -127,7 +127,7 @@ define("UsrCartographyLayout", ["UsrCartographyMap", "UsrCartographyPaneSplitter
         if (!this.map || !this.columns.bar || !this.rows.bar || !this.bottom) {
             this.usrAttachChildren();
         }
-        var suspended = this.model.get("IsCardVisible") === true;
+        const suspended = this.model.get("IsCardVisible") === true;
         this.root.classList.toggle("usr-cartography-workspace--suspended", suspended);
         this.host.classList.toggle("usr-cartography-host", !suspended);
         if (suspended) {
@@ -136,8 +136,8 @@ define("UsrCartographyLayout", ["UsrCartographyMap", "UsrCartographyPaneSplitter
             this.root.style.removeProperty("height");
             return;
         }
-        var bounds = this.root.getBoundingClientRect();
-        var height = Math.max(0, Math.floor(window.innerHeight - Math.max(0, bounds.top) - 12));
+        const bounds = this.root.getBoundingClientRect();
+        const height = Math.max(0, Math.floor(window.innerHeight - Math.max(0, bounds.top) - 12));
         this.usrApplySplitters();
         if (this.root.style.height !== height + "px") {
             this.root.style.height = height + "px";

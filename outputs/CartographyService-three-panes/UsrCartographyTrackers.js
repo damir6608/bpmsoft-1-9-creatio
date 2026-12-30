@@ -42,7 +42,7 @@ define("UsrCartographyTrackers", [], function() {
      * @returns {HTMLElement} Элемент без интерпретации разметки из данных.
      */
     function usrLabel(tag, text) {
-        var label = document.createElement(tag);
+        const label = document.createElement(tag);
         label.textContent = text;
         return label;
     }
@@ -54,9 +54,9 @@ define("UsrCartographyTrackers", [], function() {
      * @returns {HTMLElement} Содержимое всплывающего окна Leaflet.
      */
     function usrPopup(tracker, status) {
-        var captions = { moving: "В пути", stopped: "Стоянка", offline: "Нет связи" };
-        var popup = document.createElement("div");
-        var speed = status !== "offline" && Number.isFinite(tracker.speed) ? " · " + tracker.speed + " км/ч" : "";
+        const captions = { moving: "В пути", stopped: "Стоянка", offline: "Нет связи" };
+        const popup = document.createElement("div");
+        const speed = status !== "offline" && Number.isFinite(tracker.speed) ? " · " + tracker.speed + " км/ч" : "";
         popup.className = "usr-map-info";
         popup.appendChild(usrLabel("strong", tracker.id + " · " + tracker.name));
         popup.appendChild(usrLabel("div", captions[status] + speed));
@@ -71,7 +71,7 @@ define("UsrCartographyTrackers", [], function() {
      * @returns {Object} Маркер Leaflet с подписью и карточкой.
      */
     function usrMarker(leaflet, tracker) {
-        var status = tracker.status === "moving" || tracker.status === "stopped" ? tracker.status : "offline";
+        const status = tracker.status === "moving" || tracker.status === "stopped" ? tracker.status : "offline";
         return leaflet.marker([tracker.lat, tracker.lng], {
             title: tracker.id + " · " + tracker.name,
             riseOnHover: true,

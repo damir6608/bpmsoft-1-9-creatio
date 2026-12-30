@@ -9,7 +9,7 @@ define("UsrCartographyMapProvider", ["MapsUtilities"], function(MapsUtilities) {
      */
     function usrLoadMapClass(name) {
         return new Promise(function(resolve, reject) {
-            var loadModule = window.requirejs || window.require;
+            const loadModule = window.requirejs || window.require;
             loadModule([name], resolve, function() {
                 reject("module");
             });
@@ -22,7 +22,7 @@ define("UsrCartographyMapProvider", ["MapsUtilities"], function(MapsUtilities) {
      */
     function usrGetMapsProviderConfig() {
         return MapsUtilities.getMapsProviderConfigAsync().then(function(config) {
-            var valid = config && (config.isValid == null ?
+            const valid = config && (config.isValid == null ?
                 BPMSoft.MapsUtilities.validateMapsProviderConfig(config) : config.isValid);
             return valid ? config : Promise.reject("provider");
         }, function() {
@@ -43,7 +43,7 @@ define("UsrCartographyMapProvider", ["MapsUtilities"], function(MapsUtilities) {
      * @returns {Promise} Готовность штатной модели к показу карты.
      */
     UsrCartographyMapProvider.prototype.usrLoad = function() {
-        var provider = this;
+        const provider = this;
         return usrGetMapsProviderConfig().then(function(config) {
             if (!provider.destroyed) {
                 return provider.usrLoadModule(config);
@@ -57,8 +57,8 @@ define("UsrCartographyMapProvider", ["MapsUtilities"], function(MapsUtilities) {
      * @returns {Promise} Завершение подготовки карты или отмены при закрытии панели.
      */
     UsrCartographyMapProvider.prototype.usrLoadModule = function(config) {
-        var provider = this;
-        var name = config.mapsModuleName == null ? "OsmMapsModule" : config.mapsModuleName;
+        const provider = this;
+        const name = config.mapsModuleName == null ? "OsmMapsModule" : config.mapsModuleName;
         return usrLoadMapClass("BaseMapsModule").then(function() {
             if (!provider.destroyed) {
                 return usrLoadMapClass(name);
@@ -77,12 +77,12 @@ define("UsrCartographyMapProvider", ["MapsUtilities"], function(MapsUtilities) {
      * @returns {Promise} Результат штатной проверки доступности подложки.
      */
     UsrCartographyMapProvider.prototype.usrPrepare = function(MapModule, config) {
-        var module = this.module = Ext.create(MapModule, { mapsProviderConfig: config });
+        const module = this.module = Ext.create(MapModule, { mapsProviderConfig: config });
         module.mapContainerId = "UsrCartographyCanvas-" + BPMSoft.generateGUID();
         // Ошибку покажет панель. После ухода из раздела не трогаем общую маску и закрытую модель.
         module.renderErrorMessageIntoMap = BPMSoft.emptyFn;
         this.leaflet = module.L;
-        var modelConfig = module.generateViewModel();
+        const modelConfig = module.generateViewModel();
         modelConfig.methods.reverseGeocoding = BPMSoft.emptyFn;
         this.model = Ext.create("BPMSoft.BaseViewModel", modelConfig);
         return module.validateTileUrlAsync(this.model).catch(function() {
@@ -97,11 +97,11 @@ define("UsrCartographyMapProvider", ["MapsUtilities"], function(MapsUtilities) {
      * @returns {Object} Экземпляр LeafletMap, созданный моделью BPMSoft.
      */
     UsrCartographyMapProvider.prototype.usrRender = function(canvas, center) {
-        var model = this.model;
+        const model = this.model;
         canvas.id = model.get("MapContainerId");
         model.set("IsRendered", true);
         model.renderMap(null, center);
-        var map = model.get("LeafletMap");
+        const map = model.get("LeafletMap");
         // Ветка со стартовым центром завершается до настройки подписи в BaseMapsModule.
         map.attributionControl.setPrefix("");
         map.eachLayer(this.usrFindTiles, this);
@@ -125,7 +125,7 @@ define("UsrCartographyMapProvider", ["MapsUtilities"], function(MapsUtilities) {
     UsrCartographyMapProvider.prototype.usrDestroy = function() {
         this.destroyed = true;
         if (this.model) {
-            var map = this.model.get("LeafletMap");
+            const map = this.model.get("LeafletMap");
             if (map) {
                 map.remove();
             }

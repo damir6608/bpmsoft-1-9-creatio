@@ -7,13 +7,13 @@ define("CartographyService", ["UsrCartographyLayout", "ConfigurationEnums", "css
 function(UsrCartographyLayout, ConfigurationEnums) {
     "use strict";
 
-    var platform = window.BPMSoft || window.Terrasoft;
-    var workspaceId = "UsrCartographyWorkspace";
-    var leftId = "UsrCartographyRegistry";
-    var expandMapCaption = "Расширить карту";
-    var displayModeCaption = "Режим отображения";
-    var firstModeCaption = "Вариант 1";
-    var secondModeCaption = "Вариант 2";
+    const platform = window.BPMSoft || window.Terrasoft;
+    const workspaceId = "UsrCartographyWorkspace";
+    const leftId = "UsrCartographyRegistry";
+    const expandMapCaption = "Расширить карту";
+    const displayModeCaption = "Режим отображения";
+    const firstModeCaption = "Вариант 1";
+    const secondModeCaption = "Вариант 2";
 
     return {
         // entitySchemaName наследуется от существующего раздела.
@@ -67,7 +67,7 @@ function(UsrCartographyLayout, ConfigurationEnums) {
              * @param {boolean} expanded Признак того, что в рабочей области видна только карта.
              */
             usrUpdateMapButton: function(expanded) {
-                var caption = expanded ? "Вернуть панели" : expandMapCaption;
+                const caption = expanded ? "Вернуть панели" : expandMapCaption;
                 if (this.get("UsrMapToggleCaption") !== caption) {
                     this.set("UsrMapToggleCaption", caption);
                 }
@@ -106,11 +106,11 @@ function(UsrCartographyLayout, ConfigurationEnums) {
                 if (!renderTo || this._usrTabsModule) {
                     return;
                 }
-                var page = this.usrGetTabsPageConfig();
+                const page = this.usrGetTabsPageConfig();
                 if (!page.primaryColumnValue || page.primaryColumnValue === window.BPMSoft.GUID_EMPTY) {
                     return;
                 }
-                var config = {
+                const config = {
                     id: this.sandbox.id + "_UsrCartographyPageTabs",
                     renderTo: renderTo,
                     keepAlive: false,
@@ -123,7 +123,7 @@ function(UsrCartographyLayout, ConfigurationEnums) {
 
             /** Выгружает вложенную карточку вместе с её моделью и деталями. */
             usrUnloadPageTabs: function() {
-                var config = this._usrTabsModule;
+                const config = this._usrTabsModule;
                 if (config) {
                     this._usrTabsModule = null;
                     this.sandbox.unloadModule(config.id, config.renderTo, false);
