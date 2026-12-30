@@ -115,12 +115,14 @@ class UsrCartographyMap {
     /**
      * Проверяет, что раздел создаёт единственную карту в предназначенном ей узле.
      * @param {object} element Имитация DOM-узла UsrCartographyMapHost.
+     * @param {object} [config] Настройки источников routeUrl, areaUrl, areaId и тайм-аут timeoutMs в миллисекундах.
      */
-    constructor(element) {
+    constructor(element, config) {
         assert.ok(mapHost);
         assert.equal(element, mapHost);
         assert.equal(activeMap, null);
         activeMap = this;
+        this.config = config;
         this.refreshes = 0;
     }
 
@@ -332,10 +334,19 @@ let mockId = '';
 model.usrGetTabsPageConfig = function() {
     return { ...definition.methods.usrGetTabsPageConfig(), primaryColumnValue: mockId };
 };
+// При обновлении раскладки до замещения раздела метод настройки карты ещё отсутствует.
+delete model.usrGetMapDataConfig;
 model.onRender();
+assert.equal(activeMap.config, undefined);
+assert.equal(root.style.height, '646px');
+assert.ok(host.classList.contains('usr-cartography-host'));
+assert.equal(splitter['aria-valuenow'], '50');
+assert.equal(horizontal['aria-valuenow'], '50');
 assert.equal(tabsLoads, 0, 'До подстановки Id модуль не загружается');
+model.usrGetMapDataConfig = definition.methods.usrGetMapDataConfig;
 mockId = fakeWindow.BPMSoft.GUID_EMPTY;
 model.onRender();
+assert.deepEqual(activeMap.config, model.usrGetMapDataConfig());
 assert.equal(tabsLoads, 0);
 mockId = accountId;
 const panel = bottom;

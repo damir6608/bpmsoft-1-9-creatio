@@ -1,5 +1,5 @@
 /* Стили ограничены собственными классами раздела CartographyService.
- * Файл содержит обычный CSS, который также является корректным LESS.
+ * Экранирование в calc оставляет вычисления с процентами и пикселями браузеру.
  */
 /* Кнопка карты слева от штатной кнопки «Вид». */
 .usr-cartography-map-toggle {
@@ -343,7 +343,6 @@
 
 .usr-cartography-top > .usr-cartography-map {
     box-sizing: border-box;
-    container-type: inline-size;
     position: relative;
     isolation: isolate;
     width: 100%;
@@ -410,7 +409,7 @@
     z-index: 1;
     top: 10px;
     left: 10px;
-    max-width: calc(100% - 76px);
+    max-width: calc(~"100% - 76px");
     display: flex;
     height: 32px;
     align-items: center;
@@ -489,7 +488,7 @@
     position: absolute;
     left: 10px;
     bottom: 10px;
-    max-width: calc(100% - 112px);
+    max-width: calc(~"100% - 112px");
     z-index: 1;
     text-align: center;
 }
@@ -613,19 +612,20 @@
     box-shadow: 0 1px 5px rgba(18, 41, 67, 0.22);
 }
 
-@container (max-width: 460px) {
-    .usr-cartography-map .usr-map-toolbar .usr-map-route-button {
-        gap: 0;
-        font-size: 0;
-    }
+/* Класс задаёт UsrCartographyMap по фактической ширине панели.
+ * Старые версии LESS отклоняют весь модуль при разборе контейнерного запроса.
+ */
+.usr-cartography-map--narrow .usr-map-toolbar .usr-map-route-button {
+    gap: 0;
+    font-size: 0;
+}
 
-    .usr-cartography-map .usr-map-route-finish > span {
-        flex: 0 0 108px;
-        box-sizing: content-box;
-        border-radius: 6px 10px 10px 6px;
-        white-space: normal;
-        overflow-wrap: anywhere;
-    }
+.usr-cartography-map--narrow .usr-map-route-finish > span {
+    flex: 0 0 108px;
+    box-sizing: content-box;
+    border-radius: 6px 10px 10px 6px;
+    white-space: normal;
+    overflow-wrap: anywhere;
 }
 
 .usr-cartography-map .leaflet-popup-content {
@@ -644,7 +644,7 @@
 }
 
 .usr-cartography-map .usr-map-tooltip::before {
-    top: clamp(12px, var(--usr-tip-y, 50%), calc(100% - 12px));
+    top: clamp(12px, var(--usr-tip-y, 50%), calc(~"100% - 12px"));
 }
 
 .usr-cartography-map .usr-map-tooltip strong::before {

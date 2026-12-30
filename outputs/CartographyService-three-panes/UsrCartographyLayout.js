@@ -5,7 +5,8 @@ define("UsrCartographyLayout", ["UsrCartographyMap", "UsrCartographyPaneSplitter
      * Управляет тремя панелями, двумя разделителями и картой в экземпляре раздела.
      * @constructor
      * @param {Object} model Модель раздела с атрибутом IsCardVisible, событиями его изменения
-     * и методами usrGetMapDataConfig, usrUpdateMapButton, usrLoadPageTabs и usrUnloadPageTabs.
+     * и методами usrUpdateMapButton, usrLoadPageTabs, usrUnloadPageTabs. Необязательный метод
+     * usrGetMapDataConfig задаёт источники данных карты.
      */
     function UsrCartographyLayout(model) {
         this.model = model;
@@ -76,12 +77,14 @@ define("UsrCartographyLayout", ["UsrCartographyMap", "UsrCartographyPaneSplitter
         }
     };
 
-    /** Передаёт карте настройки источников раздела, подключает разделители и ожидает недостающие узлы. */
+    /** Подключает карту и разделители даже без настроек источников в разделе и ожидает недостающие узлы. */
     UsrCartographyLayout.prototype.usrAttachChildren = function() {
         if (!this.map) {
             const mapHost = this.root.querySelector(".usr-cartography-map");
             if (mapHost) {
-                this.map = new UsrCartographyMap(mapHost, this.model.usrGetMapDataConfig());
+                const config = typeof this.model.usrGetMapDataConfig === "function" ?
+                    this.model.usrGetMapDataConfig() : undefined;
+                this.map = new UsrCartographyMap(mapHost, config);
                 if (this.observer) {
                     this.observer.observe(mapHost);
                 }

@@ -2,6 +2,7 @@ define("UsrCartographyMap", ["UsrCartographyMapProvider", "UsrCartographyTracker
     "UsrCartographyClusters"], function(MapProvider, trackers, MapData, usrBuildLevels) {
     "use strict";
 
+    const narrowMapWidth = 460;
     const errors = {
         provider: "Проверьте настройки картографического сервиса BPMSoft.",
         module: "Не удалось загрузить модуль карты BPMSoft.",
@@ -29,11 +30,13 @@ define("UsrCartographyMap", ["UsrCartographyMapProvider", "UsrCartographyTracker
         this.host.appendChild(this.notice);
     }
 
-    /** Запускает карту только при ненулевом размере и обновляет её после изменения раскладки. */
+    /** Выбирает оформление по ширине видимой панели перед запуском карты или пересчётом её размеров. */
     UsrCartographyMap.prototype.usrRefresh = function() {
-        if (!this.host || !this.host.clientWidth || !this.host.clientHeight || this.failed || this.loading) {
+        const width = this.host && this.host.clientWidth;
+        if (!width || !this.host.clientHeight || this.failed || this.loading) {
             return;
         }
+        this.host.classList.toggle("usr-cartography-map--narrow", width <= narrowMapWidth);
         try {
             if (this.map) {
                 this.map.invalidateSize({ animate: false });
@@ -507,11 +510,11 @@ define("UsrCartographyMap", ["UsrCartographyMapProvider", "UsrCartographyTracker
         this.usrFitRoute();
     };
 
-    /** Вписывает все повороты в панель, оставляя место для подписи финиша и элементов управления. */
+    /** Вписывает маршрут в панель с учётом переноса адреса финиша и высоты элементов управления. */
     UsrCartographyMap.prototype.usrFitRoute = function() {
         const size = this.map.getSize();
         // На узкой панели адрес занимает две строки, а старт может оказаться над легендой.
-        const narrow = size.x <= 460;
+        const narrow = size.x <= narrowMapWidth;
         this.map.fitBounds(this.route.getBounds(), {
             paddingTopLeft: [narrow ? 20 : 132, Math.min(narrow ? 70 : 60, size.y * 0.34)],
             paddingBottomRight: [narrow ? Math.min(174, size.x * 0.54) : 214,
@@ -815,12 +818,16 @@ define("UsrCartographyMap", ["UsrCartographyMapProvider", "UsrCartographyTracker
         this.markers = this.route = this.leaders = this.district = this.legend = this.districtButton = null;
     };
 
-    /** Завершает работу экземпляра перед повторным рендером или закрытием раздела. */
+    /** Освобождает карту и снимает класс узкой панели перед повторным рендером или закрытием раздела. */
     UsrCartographyMap.prototype.usrDestroy = function() {
+        if (!this.host) {
+            return;
+        }
         this.usrStopLoading();
         this.usrReleaseMap();
         this.notice.textContent = "";
         this.notice.remove();
+        this.host.classList.remove("usr-cartography-map--narrow");
         this.host = null;
     };
 

@@ -92,7 +92,7 @@ async function usrTrackerCount(map) {
 }
 
 /**
- * Проверяет маршрут курьера, смену обзора и восстановление отдельно переданной линии.
+ * Проверяет маршрут курьера, адаптацию подписей к ширине панели, смену обзора и восстановление отдельной линии.
  * @param {object} page Страница Playwright с загруженной картой раздела.
  * @param {object} map Локатор Playwright для контейнера карты.
  * @param {object} normal Исходные ширина width и высота height панели в пикселях.
@@ -125,6 +125,22 @@ async function usrCheckTrackerRoute(page, map, normal) {
     if (process.env.MAP_PREVIEW) {
         await map.screenshot({ path: path.join(process.env.MAP_PREVIEW, 'route.png'), animations: 'disabled' });
     }
+    // Меняем только ширину карты при том же размере окна, затем возвращаем равные колонки.
+    const bar = await page.locator('#UsrCartographySplitter').boundingBox();
+    const x = bar.x + bar.width / 2;
+    const y = bar.y + bar.height / 2;
+    const initialWidth = await map.evaluate(host => host.clientWidth);
+    await page.mouse.move(x, y);
+    await page.mouse.down();
+    for (const width of [460, 461, initialWidth]) {
+        await page.mouse.move(x + initialWidth - width, y);
+        await page.waitForFunction(width => view().host.clientWidth === width && view().map.getSize().x === width, width);
+        assert.equal(await button.evaluate(node => getComputedStyle(node).fontSize === '0px'), width <= 460);
+        assert.equal(await map.locator('.usr-map-route-finish > span').evaluate(node => getComputedStyle(node).whiteSpace),
+            width <= 460 ? 'normal' : 'nowrap');
+        assert.ok(await page.evaluate(() => view().map.getBounds().contains(view().route.getBounds())));
+    }
+    await page.mouse.up();
     for (const expanded of [true, false]) {
         await usrToggleMap(page, normal, expanded);
         assert.ok(await page.evaluate(() => view().map.getBounds().contains(view().route.getBounds())));
@@ -432,7 +448,7 @@ async function usrCheckMapData(page, map) {
 }
 
 /**
- * Проверяет запуск карты, загрузку геометрии, группировку, подсказки, фильтры, размеры, отказы и очистку.
+ * Проверяет запуск карты, геометрию, группировку, подсказки, фильтры, отказы и очистку узкой панели.
  * @returns {Promise<void>} Завершение проверок в Edge.
  */
 async function usrCheckMap() {
@@ -966,7 +982,14 @@ async function usrCheckMap() {
         assert.equal(await page.evaluate(() => providerCalls), beforeLateHost + 1);
         assert.equal(await usrTrackerCount(map), demoCount);
         await usrCheckMapData(page, map);
-        await page.evaluate(() => model.destroy());
+        await page.setViewportSize({ width: 900, height: 520 });
+        await page.waitForFunction(() => view().host.classList.contains('usr-cartography-map--narrow'));
+        await page.evaluate(() => {
+            const instance = view();
+            model.destroy();
+            instance.usrDestroy();
+        });
+        assert.equal(await map.evaluate(host => host.classList.contains('usr-cartography-map--narrow')), false);
         assert.deepEqual(errors, []);
         console.log('В Edge с RequireJS, Leaflet 1.9.4 и LESS проверены контур Химок, маршрут ТК-16, прямые запросы области и маршрута, повтор и отмена, группировка трекеров по масштабу, подсказки при наведении, расширение карты и возврат с выбранным трекером, оба разделителя при переключении фильтров, восстановление переданной линии, скрытие и возврат карты, отказы и очистка. BaseMapsModule и YandexMapsModule из .md, окружение, ответы сервера и тайлы имитированы.');
     } finally {

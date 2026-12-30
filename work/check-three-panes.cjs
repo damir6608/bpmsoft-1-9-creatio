@@ -2,6 +2,9 @@ const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
 const assert = require('node:assert/strict');
+const { promisify } = require('node:util');
+const testDependencies = path.join(require('node:os').tmpdir(), 'cartography-test-dependencies');
+const less = require(require.resolve('less', { paths: [__dirname, testDependencies] }));
 const { chromium } = require('C:/Users/latyp/.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright');
 
 const directory = path.resolve('outputs/CartographyService-three-panes');
@@ -11,10 +14,16 @@ for (const file of fs.readdirSync(directory).filter(file => file.endsWith('.js')
 const styles = fs.readFileSync(path.join(directory, 'UsrCartographyThreePaneStyles.less'), 'utf8');
 
 /**
- * Проверяет раскладку раздела, кнопки карты и режима отображения, вкладки, фильтры и изоляцию стилей на имитации контейнеров.
+ * Проверяет раскладку, кнопки, вкладки, фильтры и изоляцию стилей после компиляции LESS.
  * @returns {Promise<void>} Завершение проверок в Edge.
  */
 async function usrCheckLayout() {
+    // LESS 1.x передаёт в callback строку, более новые версии — объект с полем css.
+    const result = await promisify(less.render.bind(less))(styles, {});
+    const css = typeof result === 'string' ? result : result.css;
+    for (const gap of [76, 112, 12]) {
+        assert.ok(css.includes(`calc(100% - ${gap}px)`), 'LESS не должен вычитать пиксели из процентов');
+    }
     const browser = await chromium.launch({ headless: true, channel: 'msedge' });
     try {
         const page = await browser.newPage();
@@ -55,7 +64,7 @@ async function usrCheckLayout() {
         </div>
         <main><div id="SectionContainer"></div></main>
         <aside hidden><div id="OtherGridUtilsContainerContainer"></div></aside>`);
-        await page.addStyleTag({ content: styles });
+        await page.addStyleTag({ content: css });
         await page.evaluate(() => {
             window.BPMSoft = {
                 ViewItemType: { CONTAINER: 7, BUTTON: 5 },
