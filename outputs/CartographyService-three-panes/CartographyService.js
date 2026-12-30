@@ -74,6 +74,20 @@ function(UsrCartographyLayout, ConfigurationEnums) {
             },
 
             /**
+             * Задаёт источники геометрии для экземпляра карты. Пустой URL включает соответствующую заглушку.
+             * @returns {Object} Адреса GET-запросов routeUrl и areaUrl, идентификатор области areaId
+             * и время ожидания каждого ответа timeoutMs в миллисекундах.
+             */
+            usrGetMapDataConfig: function() {
+                return {
+                    routeUrl: "",
+                    areaUrl: "",
+                    areaId: "khimki",
+                    timeoutMs: 15000
+                };
+            },
+
+            /**
              * Предоставляет карту обработчикам раздела для обновления трекеров и линии.
              * @returns {UsrCartographyMap|null} Текущий экземпляр карты либо null вне рендера раздела.
              */

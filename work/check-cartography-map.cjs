@@ -6,11 +6,433 @@ const less = require('less');
 const { chromium } = require('playwright');
 const { installMapFixture } = require('./bpmsoft-map-fixture.cjs');
 const directory = path.resolve('outputs/CartographyService-three-panes');
+const demoCount = 34;
 const tile = '<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256">' +
     '<rect width="256" height="256" fill="#e6eee9" stroke="#d2dfd8"/></svg>';
 
 /**
- * Проверяет запуск карты, смену фильтров, расширение карты, работу разделителей, отказы сервисов и очистку после рендера.
+ * Проверяет подсказку в границах панели без смены обзора и выбора трекера.
+ * @param {object} target Локатор Playwright для точки или её подписи.
+ * @param {object} tooltip Локатор всплывающей подсказки на карте.
+ * @returns {Promise<string>} Видимый текст подсказки.
+ */
+async function usrHoverTracker(target, tooltip) {
+    const bounds = await target.evaluate(() => view().map.getBounds());
+    const selection = await target.evaluate(() => view().select.value);
+    await target.hover();
+    await tooltip.waitFor();
+    assert.deepEqual(await tooltip.evaluate(() => view().map.getBounds()), bounds);
+    assert.ok(await tooltip.evaluate(node => {
+        const { host, map, toolbar, legend } = view();
+        const panel = host.getBoundingClientRect();
+        const rect = node.getBoundingClientRect();
+        const controls = [toolbar, legend, map.zoomControl.getContainer(), map.attributionControl.getContainer()];
+        return rect.left >= panel.left && rect.right <= panel.right &&
+            rect.top >= panel.top && rect.bottom <= panel.bottom && controls.every(control => {
+                const box = control.getBoundingClientRect();
+                return rect.right <= box.left || rect.left >= box.right || rect.bottom <= box.top || rect.top >= box.bottom;
+            });
+    }), 'Подсказка должна помещаться в панели карты и не перекрывать инструменты и логотип');
+    assert.equal(await tooltip.evaluate(() => view().select.value), selection);
+    return tooltip.innerText();
+}
+
+/**
+ * Проверяет контур Химок, его положение под треком и видимость округа целиком.
+ * @param {object} page Страница Playwright с загруженной картой раздела.
+ * @returns {Promise<void>} Завершение проверок слоя округа.
+ */
+async function usrCheckDistrict(page) {
+    assert.ok(await page.evaluate(() => {
+        const { map, district, route } = view();
+        const polygons = [];
+        map.eachLayer(layer => { if (layer instanceof L.Polygon) polygons.push(layer); });
+        if (polygons.length !== 1 || polygons[0] !== district) return false;
+        const path = district.getElement();
+        const bounds = district.getBounds();
+        return bounds.equals([[55.8742, 37.1340], [56.0778, 37.5072]], 0.0001) &&
+            map.getBounds().contains(bounds) && district.getLatLngs()[0].length > 1000 &&
+            !district.options.interactive && !path.classList.contains('leaflet-interactive') &&
+            path.getAttribute('stroke') === '#cc3942' && Number(path.getAttribute('stroke-width')) >= 2 &&
+            path.getAttribute('fill') === '#ff5a62' && Number(path.getAttribute('fill-opacity')) > 0 &&
+            Number(path.getAttribute('fill-opacity')) < 0.4 &&
+            Boolean(path.compareDocumentPosition(route.getElement()) & Node.DOCUMENT_POSITION_FOLLOWING);
+    }), 'Весь округ Химки должен быть виден одним полупрозрачным слоем под треком');
+    assert.equal(await page.locator('.usr-map-legend a[href="https://www.openstreetmap.org/copyright"]').count(), 1);
+}
+
+/**
+ * Переключает раскладку и проверяет размеры карты и сохранение слоя округа.
+ * @param {object} page Страница Playwright с загруженной картой раздела.
+ * @param {object} normal Исходные ширина width и высота height панели в пикселях.
+ * @param {boolean} expanded Ожидается ли расширенная карта после нажатия кнопки.
+ * @returns {Promise<void>} Завершение изменения размеров.
+ */
+async function usrToggleMap(page, normal, expanded) {
+    await page.evaluate(() => window.toggleMap());
+    await page.waitForFunction(({ expanded, normal }) => {
+        const { host, map } = view();
+        const size = map.getSize();
+        const panel = host.getBoundingClientRect();
+        const resized = expanded ? panel.width > normal.width && panel.height > normal.height :
+            panel.width === normal.width && panel.height === normal.height;
+        return resized && size.x === host.clientWidth && size.y === host.clientHeight;
+    }, { expanded, normal });
+    assert.ok(await page.evaluate(() => firstMap === view().map && firstDistrict === view().district && providerCalls === 1));
+}
+
+/**
+ * Считает трекеры по одиночным меткам и числам на группах при любом размере панели.
+ * @param {object} map Локатор Playwright для контейнера карты.
+ * @returns {Promise<number>} Суммарное число трекеров на карте.
+ */
+async function usrTrackerCount(map) {
+    return map.evaluate(host => Array.from(host.querySelectorAll('.usr-map-cluster'))
+        .reduce((sum, group) => sum + Number(group.textContent), host.querySelectorAll('.usr-map-marker').length));
+}
+
+/**
+ * Проверяет маршрут курьера, смену обзора и восстановление отдельно переданной линии.
+ * @param {object} page Страница Playwright с загруженной картой раздела.
+ * @param {object} map Локатор Playwright для контейнера карты.
+ * @param {object} normal Исходные ширина width и высота height панели в пикселях.
+ * @returns {Promise<void>} Завершение проверок с возвратом к исходному обзору Химок.
+ */
+async function usrCheckTrackerRoute(page, map, normal) {
+    const button = map.locator('.usr-map-route-button');
+    const select = map.locator('select');
+    const district = map.getByRole('button', { name: 'Химки' });
+    assert.equal(await button.innerText(), 'Маршрут ТК-16');
+    await button.click();
+    assert.equal(await select.inputValue(), 'ТК-16');
+    assert.equal(await map.locator('.usr-map-cluster').count(), 0);
+    assert.match(await map.innerText(), /Лужники/);
+    assert.match(await map.innerText(), /Преображенская пл\., 8/);
+    assert.ok(await page.evaluate(() => {
+        const { map, route, trackers } = view();
+        const points = route.getLatLngs();
+        const end = points.at(-1);
+        const path = route.getElement();
+        const segments = points.slice(1).map((point, i) => point.distanceTo(points[i]));
+        const meters = segments.reduce((sum, length) => sum + length, 0);
+        return points.length === 598 && points[0].equals([55.714689, 37.552011]) &&
+            end.equals([55.794423, 37.712537]) && end.equals(trackers.find(item => item.id === 'ТК-16')) &&
+            meters > 16300 && meters < 16500 && Math.max(...segments) < 250 &&
+            map.getBounds().contains(route.getBounds()) &&
+            !route.options.interactive && path.getTotalLength() > 0 &&
+            path.getAttribute('stroke').toLowerCase() === '#005bff' && Number(path.getAttribute('stroke-width')) >= 5;
+    }), 'Ярко-синий трек длиной 16,4 км должен идти от Лужников до последней позиции ТК-16');
+    if (process.env.MAP_PREVIEW) {
+        await map.screenshot({ path: path.join(process.env.MAP_PREVIEW, 'route.png'), animations: 'disabled' });
+    }
+    for (const expanded of [true, false]) {
+        await usrToggleMap(page, normal, expanded);
+        assert.ok(await page.evaluate(() => view().map.getBounds().contains(view().route.getBounds())));
+    }
+    await page.evaluate(() => { view().map.zoomOut(1, { animate: false }); });
+    assert.equal(await select.inputValue(), 'ТК-16');
+    assert.equal(await map.locator('.usr-map-cluster').count(), 0);
+    assert.equal(await page.evaluate(() => view().route.getLatLngs().length), 598);
+    await button.click();
+    assert.equal(await map.locator('.usr-map-route-finish').count(), 1);
+    await map.getByRole('button', { name: 'Показать все трекеры' }).click();
+    assert.equal(await usrTrackerCount(map), demoCount);
+    assert.equal(await page.evaluate(() => view().route.getLatLngs().length), 0);
+
+    // У одиночной метки первое нажатие показывает маршрут, на финише открывается карточка.
+    await page.evaluate(() => {
+        const { map, trackers } = view();
+        map.setView(trackers.find(item => item.id === 'ТК-16'), 15, { animate: false });
+    });
+    await map.locator('.usr-map-marker').filter({ hasText: 'ТК-16' }).click();
+    assert.equal(await select.inputValue(), 'ТК-16');
+    const finish = map.locator('.usr-map-route-finish');
+    await finish.click();
+    assert.match(await map.locator('.usr-map-info').innerText(), /ТК-16.*Курьер.*Стоянка/s);
+    await map.locator('.leaflet-popup-close-button').click();
+    await map.locator('.usr-map-info').waitFor({ state: 'detached' });
+    assert.equal(await select.inputValue(), 'ТК-16');
+    await district.click();
+
+    await select.selectOption('ТК-16');
+    assert.ok(await page.evaluate(() => view().route.getLatLngs().length === 598 &&
+        view().map.getBounds().contains(view().route.getBounds())));
+    await select.selectOption('ТК-01');
+    assert.match(await map.locator('.usr-map-info').innerText(), /ТК-01/);
+    assert.equal(await page.evaluate(() => view().route.getLatLngs().length), 0);
+
+    await page.evaluate(() => view().usrSetRoute(view().trackers.slice(0, 2)));
+    await button.click();
+    // Leaflet оставляет закрытую карточку в DOM до конца анимации исчезновения.
+    await map.locator('.usr-map-info').waitFor({ state: 'detached' });
+    assert.equal(await page.evaluate(() => view().route.getLatLngs().length), 598);
+    await district.click();
+    await usrCheckDistrict(page);
+    assert.ok(await page.evaluate(() => {
+        const points = view().route.getLatLngs();
+        return points.length === 2 && points.every((point, i) => point.equals(view().trackers[i]));
+    }), 'После просмотра маршрута должна восстановиться линия, заданная через usrSetRoute');
+
+    await page.evaluate(() => view().usrSetRoute([]));
+    await button.click();
+    const demo = await page.evaluate(() => view().trackers);
+    await page.evaluate(() => view().usrSetTrackers([{ ...view().trackers[0], id: 'ТК-16' }]));
+    assert.ok(await button.isHidden());
+    await select.selectOption('ТК-16');
+    assert.match(await map.locator('.usr-map-info').innerText(), /ТК-16/);
+    assert.equal(await page.evaluate(() => view().route.getLatLngs().length), 0);
+    await page.evaluate(items => view().usrSetTrackers(items), demo);
+    await district.click();
+    await map.locator('.usr-map-info').waitFor({ state: 'detached' });
+    await usrCheckDistrict(page);
+}
+
+/**
+ * Проверяет слияние групп, раскрытие мышью и клавиатурой и выбор очень близких трекеров.
+ * @param {object} page Страница Playwright с четырьмя демонстрационными трекерами.
+ * @param {object} map Локатор Playwright для контейнера карты.
+ * @returns {Promise<void>} Завершение проверок группировки и восстановления исходного набора.
+ */
+async function usrCheckClusters(page, map) {
+    const groups = map.locator('.usr-map-cluster');
+    const markers = map.locator('.usr-map-marker');
+    const zoomOut = map.locator('.leaflet-control-zoom-out');
+    const select = map.locator('select');
+    const popup = map.locator('.usr-map-info');
+    await page.evaluate(() => { view().map.setZoom(11, { animate: false }); });
+    assert.equal(await markers.count(), 4);
+    await zoomOut.click();
+    await groups.nth(1).waitFor();
+    assert.deepEqual(await groups.allTextContents(), ['2', '2']);
+    assert.equal(await markers.count(), 0);
+    if (process.env.MAP_PREVIEW) {
+        await map.screenshot({ path: path.join(process.env.MAP_PREVIEW, 'clusters.png'), animations: 'disabled' });
+    }
+    await zoomOut.click();
+    await groups.filter({ hasText: '4' }).waitFor();
+    assert.equal(await usrTrackerCount(map), 4);
+    if (process.env.MAP_PREVIEW) {
+        await map.screenshot({ path: path.join(process.env.MAP_PREVIEW, 'merged.png'), animations: 'disabled' });
+    }
+    await groups.click();
+    await groups.nth(1).waitFor();
+    assert.deepEqual(await groups.allTextContents(), ['2', '2']);
+    await groups.first().press('Enter');
+    await markers.nth(3).waitFor();
+    assert.equal(await groups.count(), 0);
+    assert.deepEqual((await markers.allTextContents()).sort(), ['ТК-01', 'ТК-02', 'ТК-03', 'ТК-04']);
+
+    // На уровне 15 трекеры всё ещё в одной группе. Обновление данных меняет её численность.
+    const demo = await page.evaluate(() => view().trackers);
+    const near = demo.slice(0, 3).map((item, i) => ({ ...item, lat: 55.75, lng: 37.6 + i * 0.000001 }));
+    await page.evaluate(items => view().usrSetTrackers(items), near);
+    assert.deepEqual(await groups.allTextContents(), ['3']);
+    await page.evaluate(items => view().usrSetTrackers(items), near.slice(1));
+    assert.deepEqual(await groups.allTextContents(), ['2']);
+    assert.equal(await markers.count(), 0);
+    await groups.click();
+    assert.ok(await page.evaluate(() => view().map.getZoom() === view().map.getMaxZoom()));
+    assert.deepEqual(await page.evaluate(() => view().trackers), near.slice(1));
+    for (const marker of await markers.all()) {
+        await marker.click({ trial: true });
+    }
+    assert.equal(await page.evaluate(() => view().leaders.getLatLngs().length), 2);
+    if (process.env.MAP_PREVIEW) {
+        await select.hover();
+        await map.screenshot({ path: path.join(process.env.MAP_PREVIEW, 'separated.png'), animations: 'disabled' });
+    }
+    await page.evaluate(() => view().usrShowAll());
+    assert.equal(await page.evaluate(() => view().leaders.getLatLngs().length), 0);
+    assert.deepEqual(await groups.allTextContents(), ['2']);
+    await select.selectOption('ТК-03');
+    await popup.waitFor();
+    assert.match(await popup.innerText(), /ТК-03.*Экипаж/s);
+    assert.equal(await select.inputValue(), 'ТК-03');
+    assert.ok(await page.evaluate(() => view().map.getZoom() === view().map.getMaxZoom()));
+    assert.deepEqual((await markers.allTextContents()).sort(), ['ТК-02', 'ТК-03']);
+    await page.evaluate(() => { view().map.setZoom(15, { animate: false }); });
+    await popup.waitFor({ state: 'hidden' });
+    assert.equal(await select.inputValue(), '');
+    assert.deepEqual(await groups.allTextContents(), ['2']);
+    await page.evaluate(() => {
+        const { map, select } = view();
+        map.once('zoomanim', () => {
+            select.value = 'ТК-02';
+            select.dispatchEvent(new Event('change'));
+            map.fire('resize');
+        });
+        map.zoomOut();
+    });
+    await page.waitForFunction(() => document.querySelector('.usr-map-info')?.innerText.includes('ТК-02'));
+    assert.equal(await select.inputValue(), 'ТК-02');
+    await usrCheckOverlaps(page, map, demo);
+    await page.evaluate(items => view().usrSetTrackers(items), demo);
+    assert.equal(await usrTrackerCount(map), 4);
+    assert.ok(await page.evaluate(() => view().map === firstMap && view().district === firstDistrict && providerCalls === 1));
+}
+
+/**
+ * Проверяет две соседние пары совпадающих меток и слияние групп с перекрывающимися центрами.
+ * @param {object} page Страница Playwright с загруженной картой.
+ * @param {object} map Локатор Playwright для контейнера карты.
+ * @param {object[]} demo Четыре трекера с разными идентификаторами id и состояниями status.
+ * @returns {Promise<void>} Завершение проверок плотной расстановки.
+ */
+async function usrCheckOverlaps(page, map, demo) {
+    await page.evaluate(items => {
+        const { map } = view();
+        const zoom = map.getMaxZoom();
+        const center = map.project([55.75, 37.6], zoom);
+        view().usrSetTrackers([0, 0, 32, 32].map((dy, i) => ({
+            ...items[i], ...map.unproject(center.add([0, dy]), zoom)
+        })));
+        map.setView([55.75, 37.6], zoom, { animate: false });
+    }, demo);
+    const markers = map.locator('.usr-map-marker');
+    assert.equal(await markers.count(), 4);
+    for (const marker of await markers.all()) {
+        await marker.click({ trial: true });
+    }
+    await page.evaluate(item => {
+        const { map } = view();
+        const zoom = map.getMaxZoom() - 1;
+        const center = map.project([55.75, 37.6], zoom);
+        view().usrSetTrackers([0, 47, 47, 47, 47, 49, 49].map((dx, i) => ({
+            ...item, id: 'М-' + i, ...map.unproject(center.add([dx, 0]), zoom)
+        })));
+        map.setView([55.75, 37.6], zoom, { animate: false });
+    }, demo[0]);
+    assert.deepEqual(await map.locator('.usr-map-cluster').allTextContents(), ['7']);
+    assert.ok(await page.evaluate(() => {
+        const { map, markers, trackers } = view();
+        const center = map.project(markers.getLayers()[0].getLatLng());
+        const mean = trackers.reduce((sum, item) => sum + map.project(item).x, 0) / trackers.length;
+        return Math.abs(center.x - mean) < 0.01;
+    }), 'Центр объединённой группы должен учитывать все семь исходных координат');
+}
+
+/**
+ * Проверяет прямые запросы геометрии, независимый повтор и отмену при смене трекера или экземпляра карты.
+ * @param {object} page Страница Playwright с моделью раздела и локальным провайдером.
+ * @param {object} map Локатор Playwright для контейнера карты.
+ * @returns {Promise<void>} Завершение проверки с загруженной серверной областью.
+ */
+async function usrCheckMapData(page, map) {
+    const headers = { 'Access-Control-Allow-Origin': '*' };
+    const area = { name: 'Зона', points: [
+        { lat: 56, lng: 38 }, { lat: 56.1, lng: 38 }, { lat: 56.1, lng: 38.1 }
+    ] };
+    const track = { start: 'Склад', finish: 'Пункт <b>2</b>', points: [
+        { lat: 55.7, lng: 37.6 }, { lat: 55.71, lng: 37.61 }, { lat: 55.72, lng: 37.65 }
+    ] };
+    // Для каждого URL ответы идут по порядку. null оставляет запрос открытым до явного ответа или отмены.
+    const replies = {
+        '/api/area': [{ status: 503, body: 'private-area-error' }, null, null, { json: area }],
+        '/api/route': [{ json: { points: [{ lat: 91, lng: 0 }, track.points.at(-1)] } },
+            { json: track }, { json: track }, null]
+    };
+    const calls = [];
+    let delayed;
+    await page.route('https://test.invalid/api/**', route => {
+        const request = route.request();
+        const { pathname, searchParams } = new URL(request.url());
+        calls.push([request.method(), pathname, Object.fromEntries(searchParams)]);
+        const reply = replies[pathname]?.shift();
+        if (reply === undefined) return route.fallback();
+        if (reply) return route.fulfill({ headers, ...reply });
+        delayed = route;
+    });
+    const district = map.locator('.usr-map-legend button');
+    const button = map.locator('.usr-map-route-button');
+    const finish = map.locator('.usr-map-route-finish');
+    const select = map.locator('select');
+    await page.evaluate(() => {
+        /** @inheritdoc */
+        model.usrGetMapDataConfig = function() {
+            return { routeUrl: '/api/route', areaUrl: '/api/area', areaId: 'тест & 1', timeoutMs: 3000 };
+        };
+        model.onRender();
+    });
+    await map.locator('.usr-map-legend button[title*="Повторить"]').waitFor();
+    assert.deepEqual(calls, [['GET', '/api/area', { areaId: 'тест & 1' }]]);
+    assert.doesNotMatch(await map.innerText(), /Химки|private-area-error/);
+    assert.ok(await page.evaluate(() => !view().district.getBounds().isValid()));
+    assert.equal(await usrTrackerCount(map), demoCount);
+
+    // Пока повторный запрос контура ожидает ответа, пробуем некорректный и корректный путь.
+    await district.click();
+    await page.evaluate(() => { view().usrRefresh(); view().usrSetRoute(view().trackers.slice(0, 2)); });
+    await button.click();
+    await map.locator('.usr-map-route-button[title*="Повторить"]').waitFor();
+    assert.equal(await finish.count(), 0);
+    assert.match(await map.locator('.usr-map-info').innerText(), /ТК-16/);
+    assert.equal(await page.evaluate(() => view().route.getLatLngs().length), 2);
+    await button.click();
+    await finish.waitFor();
+    assert.equal(await finish.innerText(), track.finish);
+    assert.equal(await finish.locator('b').count(), 0);
+    assert.deepEqual(calls.slice(1), [calls[0], ['GET', '/api/route', { trackerId: 'ТК-16' }],
+        ['GET', '/api/route', { trackerId: 'ТК-16' }]]);
+    await delayed.fulfill({ headers, json: area });
+    await district.filter({ hasText: area.name }).waitFor();
+    assert.equal(await map.locator('.usr-map-legend a:visible').count(), 0);
+    assert.ok(await page.evaluate(points => {
+        const { map, route, trackers } = view();
+        const line = route.getLatLngs();
+        return line.length === points.length && line.every((point, i) => point.equals(points[i])) &&
+            line.at(-1).equals(trackers.find(item => item.id === 'ТК-16')) && map.getBounds().contains(route.getBounds());
+    }, track.points), 'Поздняя граница не должна сдвинуть карту с маршрута');
+    await district.click();
+    assert.ok(await page.evaluate(() => {
+        const { map, district, route } = view();
+        return district.getBounds().equals([[56, 38], [56.1, 38.1]]) && map.getBounds().contains(district.getBounds()) &&
+            route.getLatLngs().length === 2;
+    }), 'Обзор загруженной зоны должен вернуть независимую линию раздела');
+
+    // Финиш не совпадает с позицией переданного трекера. Проверяем отказ и отмену повтора другим выбором.
+    await page.evaluate(() => view().usrSetTrackers([
+        { ...view().trackers[0], id: 'А + 2', hasRoute: true }, view().trackers[1]
+    ]));
+    await select.selectOption('А + 2');
+    await map.locator('.usr-map-route-button[title*="Повторить"]').waitFor();
+    assert.deepEqual(calls.at(-1), ['GET', '/api/route', { trackerId: 'А + 2' }]);
+    assert.equal(await finish.count(), 0);
+    const pending = page.waitForRequest('https://test.invalid/api/route**');
+    await button.click();
+    const request = await pending;
+    const aborted = page.waitForEvent('requestfailed', { predicate: item => item === request, timeout: 1500 });
+    await select.selectOption('ТК-02');
+    await aborted;
+    await delayed.fulfill({ headers, json: track });
+    assert.equal(await select.inputValue(), 'ТК-02');
+    assert.equal(await page.evaluate(() => view().route.getLatLngs().length), 2);
+
+    const loading = page.waitForRequest('https://test.invalid/api/area**');
+    await page.evaluate(() => view().usrLoadArea('Вторая зона'));
+    const previous = await loading;
+    const cancelled = page.waitForEvent('requestfailed', { predicate: item => item === previous, timeout: 1500 });
+    await page.evaluate(() => model.onRender());
+    await cancelled;
+    await delayed.fulfill({ headers, json: { ...area, name: 'Старая зона' } });
+    await district.filter({ hasText: area.name }).waitFor();
+    assert.deepEqual(calls.slice(-2), [['GET', '/api/area', { areaId: 'Вторая зона' }], calls[0]]);
+    assert.equal(await district.innerText(), area.name);
+    assert.equal(await usrTrackerCount(map), demoCount);
+    assert.ok(await page.evaluate(() => view().map.getBounds().contains(view().district.getBounds())));
+
+    // У переданного готового пути приоритет перед запросом, даже когда задан hasRoute.
+    const requestCount = calls.length;
+    await page.evaluate(route => view().usrSetTrackers([{
+        ...view().trackers[0], ...route.points.at(-1), hasRoute: true, route
+    }]), track);
+    await button.click();
+    await finish.waitFor();
+    assert.equal(await finish.innerText(), track.finish);
+    assert.equal(calls.length, requestCount);
+}
+
+/**
+ * Проверяет запуск карты, загрузку геометрии, группировку, подсказки, фильтры, размеры, отказы и очистку.
  * @returns {Promise<void>} Завершение проверок в Edge.
  */
 async function usrCheckMap() {
@@ -132,7 +554,8 @@ async function usrCheckMap() {
             define('MapsUtilities', BPMSoft.MapsUtilities);
             define('ConfigurationEnums', { CardStateV2: { EDIT: 'edit' } });
         });
-        for (const name of ['UsrCartographyMapProvider', 'UsrCartographyTrackers', 'UsrCartographyMap',
+        for (const name of ['UsrCartographyMapProvider', 'UsrCartographyLuzhnikiRoute', 'UsrCartographyTrackers',
+            'UsrCartographyKhimki', 'UsrCartographyMapData', 'UsrCartographyClusters', 'UsrCartographyMap',
             'UsrCartographyPaneSplitter', 'UsrCartographyLayout', 'CartographyService']) {
             await page.addScriptTag({ path: path.join(directory, name + '.js') });
         }
@@ -182,17 +605,20 @@ async function usrCheckMap() {
         const vertical = page.locator('#UsrCartographySplitter');
         const horizontal = page.locator('#UsrCartographyHorizontalSplitter');
         const markers = map.locator('.usr-map-marker');
+        const van = markers.filter({ hasText: 'ТК-01' });
+        const courier = markers.filter({ hasText: 'ТК-02' });
         const select = map.locator('select');
         const popup = map.locator('.usr-map-info');
+        const tooltip = map.locator('.usr-map-tooltip');
         const notice = map.locator('.usr-map-notice');
         assert.deepEqual(await page.evaluate(() => window.providerDependencies), ['MapsUtilities']);
         assert.equal(await page.evaluate(() => requirejs.defined('BaseMapsModule')), false);
-        assert.equal(await markers.count(), 0);
+        assert.equal(await usrTrackerCount(map), 0);
         assert.equal(requests, 0);
         assert.equal(await page.evaluate(() => providerCalls), 0);
         await page.evaluate(() => { model.set('IsCardVisible', false); model.onSectionModeChanged(); });
         await map.locator('.leaflet-tile-loaded').first().waitFor();
-        assert.equal(await markers.count(), 4);
+        assert.equal(await usrTrackerCount(map), demoCount);
         const logo = map.locator('.leaflet-control-attribution a[href="https://yandex.ru/maps"] img');
         await logo.waitFor();
         assert.equal(await logo.count(), 1);
@@ -211,25 +637,83 @@ async function usrCheckMap() {
                 provider.model.get('LeafletMap') === map && provider.model.get('IsModalBox') === false;
         }));
         const initialMapBounds = await map.boundingBox();
-        // Изменение размера не должно сбрасывать выбранный маркер, подложку или карточку.
-        await markers.first().click();
-        await popup.waitFor();
+        const showDistrict = map.getByRole('button', { name: 'Химки' });
+        const showTrackers = map.getByRole('button', { name: 'Показать все трекеры' });
+        await usrCheckDistrict(page);
+        await page.evaluate(() => { window.firstDistrict = view().district; });
+        assert.deepEqual(await page.evaluate(() => {
+            const { map, district } = view();
+            // Химки, Сходня, Лунёво и Брёхово внутри границы, Зеленоград и Долгопрудный снаружи.
+            const places = [[55.89173, 37.4397], [55.9512, 37.2995], [56.01132, 37.34895],
+                [55.93272, 37.19077], [55.99197, 37.21424], [55.93415, 37.51424]];
+            return places.map(point => district.getElement().isPointInFill(map.latLngToLayerPoint(point)));
+        }), [true, true, true, true, false, false]);
+        if (process.env.MAP_PREVIEW) {
+            await map.screenshot({ path: path.join(process.env.MAP_PREVIEW, 'khimki.png'), animations: 'disabled' });
+        }
         for (const expanded of [true, false]) {
-            await page.evaluate(() => window.toggleMap());
-            await page.waitForFunction(({ expanded, normal }) => {
-                const { host, map } = view();
-                const size = map.getSize();
-                const panel = host.getBoundingClientRect();
-                const resized = expanded ? panel.width > normal.width && panel.height > normal.height :
-                    panel.width === normal.width && panel.height === normal.height;
-                return resized && size.x === host.clientWidth && size.y === host.clientHeight;
-            }, { expanded, normal: initialMapBounds });
-            assert.ok(await page.evaluate(() => firstMap === view().map && providerCalls === 1));
+            await usrToggleMap(page, initialMapBounds, expanded);
+            await usrCheckDistrict(page);
+        }
+        await usrCheckTrackerRoute(page, map, initialMapBounds);
+        await showTrackers.click();
+        assert.ok(await page.evaluate(() => view().trackers.every(item => view().map.getBounds().contains(item))));
+        assert.equal(await usrTrackerCount(map), demoCount);
+        assert.equal(await select.locator('option:not([value=""])').count(), demoCount);
+        await select.selectOption('ТК-34');
+        await popup.waitFor();
+        assert.match(await popup.innerText(), /ТК-34.*Фургон/s);
+        await showTrackers.click();
+        await popup.waitFor({ state: 'hidden' });
+        // Для проверки подсказок и слияния двух пар оставляем четыре исходные точки.
+        await page.evaluate(() => view().usrSetTrackers(view().trackers.slice(0, 4)));
+        const moving = await usrHoverTracker(van, tooltip);
+        assert.match(moving, /ТК-01.*Фургон.*В пути.*38\s*км\/ч.*12:46/s);
+        assert.ok(await popup.isHidden());
+        if (process.env.MAP_PREVIEW) {
+            await map.screenshot({ path: path.join(process.env.MAP_PREVIEW, 'hover.png'), animations: 'disabled' });
+        }
+        await select.hover();
+        await tooltip.waitFor({ state: 'hidden' });
+        // Автосдвиг карты может закончиться позднее анимации карточки.
+        await page.evaluate(() => {
+            view().map.once('autopanstart', () => {
+                window.popupPan = new Promise(resolve => view().map.once('moveend', () => resolve()));
+            });
+        });
+        await van.click();
+        await popup.waitFor();
+        await tooltip.waitFor({ state: 'hidden' });
+        await page.waitForFunction(() => getComputedStyle(document.querySelector('.leaflet-popup')).opacity === '1');
+        await page.evaluate(() => window.popupPan);
+        const stopped = await usrHoverTracker(courier, tooltip);
+        assert.match(stopped, /ТК-02.*Курьер.*Стоянка.*0\s*км\/ч.*12:45/s);
+        assert.match(await popup.innerText(), /ТК-01/);
+        await select.hover();
+        await tooltip.waitFor({ state: 'hidden' });
+        for (const expanded of [true, false]) {
+            await usrToggleMap(page, initialMapBounds, expanded);
             assert.equal(await select.inputValue(), 'ТК-01');
             assert.ok(await popup.isVisible());
         }
-        await page.evaluate(() => view().usrShowAll());
+        await showDistrict.click();
         await popup.waitFor({ state: 'hidden' });
+        assert.equal(await select.inputValue(), '');
+        await usrCheckDistrict(page);
+        await page.evaluate(() => {
+            window.demo = view().trackers;
+            view().usrSetTrackers([
+                { ...demo[0], lat: 55.700, lng: 37.500 },
+                { ...demo[1], lat: 55.744, lng: 37.687 }
+            ]);
+        });
+        await van.click({ trial: true });
+        await van.locator('span').click({ trial: true });
+        await page.evaluate(() => view().usrSetTrackers(demo));
+        await showDistrict.click();
+        await usrCheckDistrict(page);
+        await showTrackers.click();
+        await usrCheckClusters(page, map);
         console.log('Leaflet сохранил карту и выбранный трекер при расширении и возврате панелей.');
         // Видимая карта и разделители должны принимать нажатия даже при открытом редакторе условий.
         const sidebar = page.locator('#LeftSectionContainer');
@@ -258,33 +742,57 @@ async function usrCheckMap() {
                     workspace.bottom === window.innerHeight - 12 &&
                     Math.abs(host.offsetHeight - (workspace.height - divider.offsetHeight) / 2) <= 2;
             });
-            assert.ok(await markers.evaluateAll(items => items.every(item => {
+            assert.equal(await usrTrackerCount(map), 4);
+            assert.ok(await map.locator('.usr-map-marker, .usr-map-cluster').evaluateAll(items => items.every(item => {
                 const rect = item.getBoundingClientRect();
-                const label = item.querySelector('span').getBoundingClientRect();
+                const label = item.querySelector('span')?.getBoundingClientRect() || rect;
                 const host = item.closest('.usr-cartography-map');
                 const panel = host.getBoundingClientRect();
                 const attribution = host.querySelector('.leaflet-control-attribution').getBoundingClientRect();
+                const legend = host.querySelector('.usr-map-legend').getBoundingClientRect();
                 return rect.left >= panel.left && label.right <= panel.right && rect.top >= panel.top &&
-                    rect.bottom <= panel.bottom && (label.right <= attribution.left || label.bottom <= attribution.top);
+                    rect.bottom <= panel.bottom && (label.right <= attribution.left || label.bottom <= attribution.top) &&
+                    (rect.left >= legend.right || rect.bottom <= legend.top);
             })));
         }
         if (process.env.MAP_PREVIEW) await map.screenshot({ path: path.join(process.env.MAP_PREVIEW, 'overview.png') });
-        await markers.first().click();
+        await usrHoverTracker(courier, tooltip);
+        await select.hover();
+        await tooltip.waitFor({ state: 'hidden' });
+        const offline = await usrHoverTracker(markers.filter({ hasText: 'ТК-04' }).locator('span'), tooltip);
+        assert.match(offline, /ТК-04.*Тягач.*Нет связи.*11:32/s);
+        assert.doesNotMatch(offline, /км\/ч/);
+        await van.click();
         await popup.waitFor();
+        // При быстром переходе Leaflet удаляет обе угасающие подсказки после анимации.
+        await page.waitForFunction(() => !document.querySelector('.usr-map-tooltip'));
         assert.match(await popup.innerText(), /38 км\/ч/);
         assert.equal(await select.inputValue(), 'ТК-01');
         await select.selectOption('ТК-04');
         await page.waitForFunction(() => document.querySelector('.usr-map-info')?.innerText.includes('Нет связи'));
         await page.waitForFunction(() => getComputedStyle(document.querySelector('.leaflet-popup')).opacity === '1');
         if (process.env.MAP_PREVIEW) await map.screenshot({ path: path.join(process.env.MAP_PREVIEW, 'popup.png') });
-        await map.getByRole('button', { name: 'Показать все трекеры' }).click();
+        await showTrackers.click();
         await popup.waitFor({ state: 'hidden' });
         assert.equal(await select.inputValue(), '');
+        await markers.filter({ hasText: 'ТК-03' }).focus();
+        await tooltip.waitFor();
+        assert.match(await tooltip.innerText(), /ТК-03.*Экипаж/s);
+        await van.hover();
+        await page.waitForFunction(() => {
+            const tips = document.querySelectorAll('.usr-map-tooltip');
+            return tips.length === 1 && tips[0].textContent.includes('ТК-01');
+        });
         await page.evaluate(() => {
             view().usrSetRoute(view().trackers.slice(0, 3));
             view().usrSetTrackers([{ ...view().trackers[0], name: '<b>Данные</b>' }, { lat: NaN, lng: 0 }]);
         });
         assert.equal(await markers.count(), 1);
+        await tooltip.waitFor({ state: 'hidden' });
+        await markers.first().hover();
+        await tooltip.waitFor();
+        assert.match(await tooltip.innerText(), /<b>Данные<\/b>/);
+        assert.equal(await tooltip.locator('b').count(), 0);
         await markers.first().click();
         assert.match(await popup.innerText(), /<b>Данные<\/b>/);
         assert.equal(await popup.locator('b').count(), 0);
@@ -343,8 +851,12 @@ async function usrCheckMap() {
         await page.evaluate(() => { view().usrSetRoute([{ lat: 55, lng: 37 }, { lat: 91, lng: 0 }]); });
         assert.equal(await page.evaluate(() => view().route.getLatLngs().length), 0);
         await page.evaluate(() => { view().usrSetTrackers([]); view().usrSetRoute([]); });
-        assert.equal(await markers.count(), 0);
+        assert.equal(await usrTrackerCount(map), 0);
         assert.equal(await page.evaluate(() => view().route.getLatLngs().length), 0);
+        assert.ok(await showDistrict.isEnabled());
+        assert.ok(await showTrackers.isDisabled());
+        assert.ok(await page.evaluate(() => view().district === firstDistrict));
+        await usrCheckDistrict(page);
         await page.evaluate(() => {
             window.previous = { model: view().provider.model, module: view().provider.module, canvas: view().canvas.id };
             window.mode = 'default';
@@ -352,6 +864,8 @@ async function usrCheckMap() {
         });
         await map.locator('.leaflet-tile-loaded').first().waitFor();
         assert.equal(await map.locator('.leaflet-control-attribution').innerText(), 'Тестовый сервис');
+        await usrCheckDistrict(page);
+        assert.ok(await page.evaluate(() => view().district !== firstDistrict));
         assert.equal(await logo.count(), 0);
         const failures = [
             ['invalid', /настройки/], ['unverified', /настройки/], ['rejected', /настройки/],
@@ -378,8 +892,9 @@ async function usrCheckMap() {
         assert.ok(mixedRequests > 1);
         assert.equal(await page.evaluate(() => providerCalls), beforeRetry + 2);
         assert.equal(await notice.textContent(), '');
-        assert.equal(await markers.count(), 4);
+        assert.equal(await usrTrackerCount(map), demoCount);
         assert.ok(await page.evaluate(() => view().canvas.id !== previous.canvas));
+        await usrCheckDistrict(page);
         await page.evaluate(() => {
             window.mode = 'late';
             model.onRender();
@@ -417,7 +932,7 @@ async function usrCheckMap() {
             window.mode = 'ok';
             model.onRender();
         });
-        await markers.first().waitFor();
+        await map.locator('.usr-map-marker, .usr-map-cluster').first().waitFor();
         const failed = page.waitForEvent('requestfailed', request => request.url().includes('/pending/'));
         await delayedProbe.abort();
         await failed;
@@ -426,7 +941,7 @@ async function usrCheckMap() {
         assert.equal(await page.evaluate(() => maskCalls), 0);
         assert.equal(await map.locator('.leaflet-container').count(), 1);
         assert.equal(await notice.textContent(), '');
-        assert.equal(await markers.count(), 4);
+        assert.equal(await usrTrackerCount(map), demoCount);
         await page.evaluate(() => model.destroy());
         assert.equal(await map.evaluate(host => host.childElementCount), 0);
 
@@ -449,10 +964,11 @@ async function usrCheckMap() {
         await page.waitForFunction(() => Number(detachedSplitter.getAttribute('aria-valuenow')) < 50 &&
             view().map.getSize().y === view().host.clientHeight);
         assert.equal(await page.evaluate(() => providerCalls), beforeLateHost + 1);
-        assert.equal(await markers.count(), 4);
+        assert.equal(await usrTrackerCount(map), demoCount);
+        await usrCheckMapData(page, map);
         await page.evaluate(() => model.destroy());
         assert.deepEqual(errors, []);
-        console.log('В Edge с RequireJS, Leaflet 1.9.4 и LESS проверены расширение карты и возврат с выбранным трекером, оба разделителя при переключении фильтров, трекеры, линия, скрытие и возврат карты, отказы и очистка. BaseMapsModule и YandexMapsModule из .md, окружение и тайлы имитированы.');
+        console.log('В Edge с RequireJS, Leaflet 1.9.4 и LESS проверены контур Химок, маршрут ТК-16, прямые запросы области и маршрута, повтор и отмена, группировка трекеров по масштабу, подсказки при наведении, расширение карты и возврат с выбранным трекером, оба разделителя при переключении фильтров, восстановление переданной линии, скрытие и возврат карты, отказы и очистка. BaseMapsModule и YandexMapsModule из .md, окружение, ответы сервера и тайлы имитированы.');
     } finally {
         await browser.close();
     }
